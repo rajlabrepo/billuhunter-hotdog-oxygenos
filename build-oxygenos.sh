@@ -1021,10 +1021,27 @@ python3 - "$KSRC" <<'PYEOF'
 import os, re, sys
 root = sys.argv[1]
 # Missing vendor headers referenced by #include <...>
+# Existence must be checked across every real include base (uapi and
+# generated included): an empty stub in include/linux/<x> shadows the
+# real include/uapi/linux/<x> and breaks the build (posix_types,
+# android/binder, can, ...). asm/* is never stubbed: it resolves via
+# arch/arm64/include/generated asm-generic wrappers.
 inc_re = re.compile(r'#\s*include\s*<((?:linux|soc)/[^>]+)>')
+inc_bases = ('include', 'include/uapi', 'arch/arm64/include',
+             'arch/arm64/include/uapi', 'arch/arm64/include/generated',
+             'arch/arm64/include/generated/uapi', 'include/generated')
+generated_hdrs = {'linux/autoconf.h', 'linux/utsrelease.h',
+                  'linux/compile.h', 'linux/bounds.h',
+                  'linux/timeconst.h', 'linux/kheaders.h',
+                  'linux/config.h', 'generated/autoconf.h'}
 for dp, dn, fn in os.walk(root):
-    if '.git' in dp.split(os.sep):
+    rel_dp = os.path.relpath(dp, root)
+    parts = [] if rel_dp == '.' else rel_dp.split(os.sep)
+    if '.git' in parts or (parts and parts[0] in ('tools', 'Documentation')):
         dn[:] = []
+        continue
+    if parts[:1] == ['arch'] and len(parts) == 1:
+        dn[:] = [d for d in dn if d in ('arm64', 'arm')]
         continue
     for name in fn:
         if not name.endswith(('.c', '.h')):
@@ -1034,7 +1051,9 @@ for dp, dn, fn in os.walk(root):
         except OSError:
             continue
         for rel in inc_re.findall(text):
-            for base in ('include', 'arch/arm64/include'):
+            if rel in generated_hdrs:
+                continue
+            for base in inc_bases:
                 target = os.path.join(root, base, rel)
                 if os.path.exists(target):
                     break
