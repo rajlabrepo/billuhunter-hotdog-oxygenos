@@ -975,7 +975,16 @@ for dp, dn, fn in os.walk(root):
                 continue
             target = os.path.join(root, rel)
             if not os.path.exists(target):
-                os.makedirs(os.path.dirname(target), exist_ok=True)
+                # parent may itself be a broken vendor symlink
+                parent = os.path.dirname(target)
+                parts = os.path.relpath(parent, root).split(os.sep)
+                cur = root
+                for part in parts:
+                    cur = os.path.join(cur, part)
+                    if os.path.islink(cur) and not os.path.exists(cur):
+                        os.unlink(cur)
+                        os.makedirs(cur)
+                os.makedirs(parent, exist_ok=True)
                 if os.path.islink(target):
                     os.unlink(target)
                 open(target, 'w').write('# stub: vendor code absent in OSS tree\n')
