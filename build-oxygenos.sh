@@ -992,6 +992,29 @@ for dp, dn, fn in os.walk(root):
 for rel in sorted(set(made)):
     print('stubbed missing Kconfig source:', rel)
 PYEOF
+# Generic: replace every broken vendor symlink with a stub (empty
+# dir + Makefile/Kconfig, or empty file) so kbuild does not die on
+# missing vendor/oplus code. Features behind them stay absent.
+python3 - "$KSRC" <<'PYEOF'
+import os, sys
+root = sys.argv[1]
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    for name in list(dn) + list(fn):
+        p = os.path.join(dp, name)
+        if os.path.islink(p) and not os.path.exists(p):
+            rel = os.path.relpath(p, root)
+            os.unlink(p)
+            if '.' in name and not name.endswith(('.dtsi',)):
+                open(p, 'w').write('/* stub: vendor code absent in OSS tree */\n')
+            else:
+                os.makedirs(p, exist_ok=True)
+                open(os.path.join(p, 'Makefile'), 'w').write('# stub\n')
+                open(os.path.join(p, 'Kconfig'), 'w').write('# stub\n')
+            print('stubbed broken vendor symlink:', rel)
+PYEOF
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
