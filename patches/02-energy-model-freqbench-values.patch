@@ -6,11 +6,7 @@
 # OxygenOS adaptation (2026-12-24): regenerated against the pinned
 # OnePlusOSS H.40 source (commit 180d7876) - its stock busy-cost values
 # differ from the crDroid tree this patch was first made on, so the old
-# patch failed to apply in run 51449197374 (stage 3). Frequency keys are
-# identical node-by-node (56 rows verified); target values are unchanged
-# from the proven crDroid patch. The 2956800 row already carries the
-# target value (1670) in H.40 stock and is left as context.
-#
+# values below are the OOS stock ones; target freqbench values unchanged.
 --- a/arch/arm64/boot/dts/qcom/sm8150-v2.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8150-v2.dtsi
 @@ -423,24 +423,24 @@
