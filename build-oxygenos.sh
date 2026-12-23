@@ -1021,7 +1021,7 @@ python3 - "$KSRC" <<'PYEOF'
 import os, re, sys
 root = sys.argv[1]
 # Missing vendor headers referenced by #include <...>
-inc_re = re.compile(r'#\s*include\s*<((?:linux|soc|asm|uapi)/[^>]+)>')
+inc_re = re.compile(r'#\s*include\s*<((?:linux|soc)/[^>]+)>')
 for dp, dn, fn in os.walk(root):
     if '.git' in dp.split(os.sep):
         dn[:] = []
