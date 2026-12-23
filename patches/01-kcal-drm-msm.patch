@@ -317,17 +317,15 @@
  	depends on DRM_MSM
 --- a/drivers/gpu/drm/msm/Makefile
 +++ b/drivers/gpu/drm/msm/Makefile
-@@ -56,7 +56,9 @@
+@@ -54,6 +54,8 @@
+ 	sde_edid_parser.o \
  	sde_hdcp_1x.o \
  	sde_hdcp_2x.o
- 
-- msm_drm-$(CONFIG_DEBUG_FS) += sde_dbg.o \
-+ msm_drm-$(CONFIG_DRM_MSM_KCAL_CTRL) += sde/sde_hw_kcal_ctrl.o
 +
-+msm_drm-$(CONFIG_DEBUG_FS) += sde_dbg.o \
- 	sde_dbg_evtlog.o
++msm_drm-$(CONFIG_DRM_MSM_KCAL_CTRL) += sde/sde_hw_kcal_ctrl.o
  
- msm_drm-$(CONFIG_DRM_MSM_HDMI) += hdmi/hdmi.o \
+ ##ifdef OPLUS_BUG_STABILITY
+ msm_drm-y += sde_dbg.o \
 --- a/drivers/gpu/drm/msm/sde/sde_color_processing.c
 +++ b/drivers/gpu/drm/msm/sde/sde_color_processing.c
 @@ -33,6 +33,10 @@
@@ -561,11 +559,11 @@
  	opcode = SDE_REG_READ(&ctx->hw, ctx->cap->sblk->hsic.base);
 --- a/arch/arm64/configs/vendor/sm8150-perf_defconfig
 +++ b/arch/arm64/configs/vendor/sm8150-perf_defconfig
-@@ -442,6 +442,7 @@
+@@ -490,6 +490,7 @@
  CONFIG_DRM_MSM_REGISTER_LOGGING=y
  CONFIG_DRM_SDE_EVTLOG_DEBUG=y
  CONFIG_DRM_SDE_RSC=y
 +CONFIG_DRM_MSM_KCAL_CTRL=y
  CONFIG_DRM_LT_LT9611=y
  CONFIG_FB_ARMCLCD=y
- # CONFIG_LCD_CLASS_DEVICE is not set
+ CONFIG_BACKLIGHT_QCOM_SPMI_WLED=y

@@ -694,6 +694,10 @@ EOF
 # sm8150auto.conf / sm8150autoconf.h. The proven fix appends the define
 # to both files.
 apply_sound_control_enable() {
+  if [ ! -f "$KSRC/techpack/audio/config/sm8150autoconf.h" ]; then
+    echo "  SKIPPED (no techpack/audio in OOS tree): 14-sound-control-enable-fix.patch"
+    return 0
+  fi
   local ah="$KSRC/techpack/audio/config/sm8150autoconf.h"
   local ac="$KSRC/techpack/audio/config/sm8150auto.conf"
   if ! grep -q "CONFIG_SOUND_CONTROL" "$ah"; then
@@ -1134,6 +1138,12 @@ for p in \
     apply_patch "$SCRIPT_DIR/patches/$p" "drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.c" "sde_hw_kcal_get"
   elif [ "$p" = "13-sweep2wake-wake-gestures.patch" ]; then
     apply_sweep2wake
+  elif [ "$p" = "12-sound-control-wcd934x.patch" ] \
+       && [ ! -f "$KSRC/techpack/audio/asoc/codecs/wcd934x/wcd934x.c" ]; then
+    # OxygenOS H.40 tree has no techpack/audio source (stub only);
+    # wcd934x ships as stock vendor module audio_wcd934x.ko. Sound
+    # Control cannot be built into this tree - loud skip, gap noted.
+    echo "  SKIPPED (no techpack/audio source in OOS tree, stock audio_wcd934x.ko stays): $p"
   elif [ "$p" = "14-sound-control-enable-fix.patch" ]; then
     apply_sound_control_enable
   else
