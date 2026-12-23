@@ -1015,6 +1015,30 @@ for dp, dn, fn in os.walk(root):
                 open(os.path.join(p, 'Kconfig'), 'w').write('# stub\n')
             print('stubbed broken vendor symlink:', rel)
 PYEOF
+# Generic: Makefile obj-... += dir/ entries whose directory is absent
+# (vendor code) get an empty stub dir + Makefile.
+python3 - "$KSRC" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    if 'Makefile' not in fn:
+        continue
+    try:
+        text = open(os.path.join(dp, 'Makefile'), errors='replace').read()
+    except OSError:
+        continue
+    for m in re.finditer(r'^\s*obj-[^\s]+\s*\+=\s*([A-Za-z0-9_.\-/]+)/\s*$', text, re.M):
+        target = os.path.join(dp, m.group(1))
+        if not os.path.exists(target):
+            if os.path.islink(target):
+                os.unlink(target)
+            os.makedirs(target, exist_ok=True)
+            open(os.path.join(target, 'Makefile'), 'w').write('# stub\n')
+            print('stubbed missing Makefile dir:', os.path.relpath(target, root))
+PYEOF
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
