@@ -1124,6 +1124,16 @@ for p in \
       "$KSRC/kernel/sched/cpufreq_schedutil.c" \
       || die "04-schedutil: iowait boost call not found in OOS schedutil"
     echo "  already present in OOS (iowait boost always on, no tunable): $p"
+  elif [ "$p" = "16-bbr2-experiment.patch" ] \
+       && ! grep -q "delivered_ce" "$KSRC/include/linux/tcp.h"; then
+    # OxygenOS H.40 TCP stack predates delivered_ce/tcp_wstamp_ns/
+    # dsack_dups fields the BBR2 port needs; porting is a separate
+    # deep task. Loud skip: BBR v1 (in-tree) stays, set as default
+    # in stage 5. Gap must be reported, not hidden.
+    echo "  SKIPPED (OOS TCP lacks delivered_ce etc, BBR2 port pending; BBR v1 stays): $p"
+  elif [ "$p" = "16-bbr2fix-icsk-ca-priv-array.patch" ] \
+       && ! grep -q "config TCP_CONG_BBR2" "$KSRC/net/ipv4/Kconfig"; then
+    echo "  SKIPPED (BBR2 not ported to OOS yet): $p"
   elif [ "$p" = "16-bbr2-experiment.patch" ]; then
     apply_patch "$SCRIPT_DIR/patches/$p" "net/ipv4/Kconfig" "config TCP_CONG_BBR2"
   elif [ "$p" = "btclone-event-filter.patch" ]; then
@@ -1274,6 +1284,14 @@ fi
   --disable MODULE_SIG_SHA3_256 --disable MODULE_SIG_SHA3_384 \
   --disable MODULE_SIG_SHA3_512 || true
 "$KSRC/scripts/config" --file "$KOUT/.config" --disable LOCALVERSION_AUTO || true
+# BBR2 not ported to OOS TCP yet (see stage 3 skip): fall back to
+# in-tree BBR v1 as default congestion control instead of cubic.
+if ! grep -q "config TCP_CONG_BBR2" "$KSRC/net/ipv4/Kconfig"; then
+  "$KSRC/scripts/config" --file "$KOUT/.config" \
+    --enable TCP_CONG_BBR --enable DEFAULT_BBR \
+    --disable DEFAULT_BBR2 || true
+  echo "BBR2 absent in OOS tree - BBR v1 set as default (gap noted)"
+fi
 # Sir order 2026-12-23: name visible in version line (Settings About)
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
