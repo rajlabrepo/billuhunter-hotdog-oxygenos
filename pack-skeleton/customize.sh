@@ -60,7 +60,7 @@ if [ -n "$MODPATH" ] && [ -d "$MODPATH/modules" ]; then
   done
   ui_print " "
   ui_print "== Root scripts / setup files =="
-  for name in customize.sh module.prop service.sh action.sh nh-auto.sh nh-launcher.sh load-manual.sh unload-manual.sh usb-bind.sh README.txt links.tsv modules.tsv deps.tsv launcher-table.tsv; do
+  for name in customize.sh module.prop service.sh post-fs-data.sh action.sh nh-auto.sh nh-launcher.sh load-manual.sh unload-manual.sh usb-bind.sh README.txt links.tsv modules.tsv deps.tsv launcher-table.tsv; do
     if [ -f "$MODPATH/$name" ]; then
       ui_print "- Installing: $name"
       NROOT=$((NROOT+1))

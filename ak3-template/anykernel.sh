@@ -35,45 +35,30 @@ ui_print "          by Billumia"
 ui_print "          OnePlus 7T Pro (hotdog)"
 ui_print " "
 
-# ROM assert: OxygenOS only - never flash on crDroid/custom ROM.
-# NOTE: F.22 layout unverified (F.18 proof: no vendor_dlkm, wlan in vendor).
+# ROM assert: OxygenOS 12.1 F.22 only - never flash on crDroid/custom ROM.
+# F.22 verified 2026-12-24: no vendor_dlkm, vendor/odm are EROFS read-only.
 ROM_FP=$(getprop ro.build.fingerprint)
+ROM_REL=$(getprop ro.build.version.release)
 case "$ROM_FP" in
-  *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*) ui_print "ROM assert OK: $ROM_FP" ;;
+  *OnePlus*|*oneplus*|*OxygenOS*|*oxygenos*) : ;;
   *) ui_print "ABORT: not OxygenOS ROM ($ROM_FP) - wrong zip for this ROM"; abort ;;
 esac
+if [ "$ROM_REL" != "12" ]; then
+  ui_print "ABORT: Android release is '$ROM_REL', need 12 (OxygenOS 12.1 F.22) - wrong zip"
+  abort
+fi
+ui_print "ROM assert OK: $ROM_FP (Android $ROM_REL)"
 dump_boot
 write_boot
 
-# --- Replace matching kernel modules on vendor (OxygenOS has no
-# vendor_dlkm per F.18 proof; F.22 layout unverified - verify first) ---
+# Kernel zip flashes the kernel ONLY (Option B, 2026-12-24).
+# F.22 vendor is EROFS read-only, so copying modules into vendor here
+# can only fail - and a warning-only failure would silently leave the
+# stock wlan driver against this kernel. The patched QCACLD driver
+# ships in the module zip and is bind-mounted over the stock path at
+# post-fs-data, before vendor init insmods it. Install the module zip
+# from the KernelSU app after flashing this kernel zip.
 ui_print " "
-ui_print "Updating vendor modules..."
-SLOT=$(getprop ro.boot.slot_suffix)
-VENDOR=""
-for p in /dev/block/mapper/vendor$SLOT /dev/block/by-name/vendor$SLOT /dev/block/by-name/vendor /dev/block/bootdevice/by-name/vendor$SLOT; do
-  [ -e "$p" ] && VENDOR=$p && break
-done
-if [ -n "$VENDOR" ]; then
-  ui_print "vendor found: $VENDOR"
-  mkdir -p /tmp/vendor_mnt
-  if mount -o rw $VENDOR /tmp/vendor_mnt 2>/dev/null || mount $VENDOR /tmp/vendor_mnt 2>/dev/null; then
-    mount -o remount,rw /tmp/vendor_mnt 2>/dev/null
-    mkdir -p /tmp/vendor_mnt/lib/modules
-    cp -f $AKHOME/vdlkm/qca_cld3_wlan.ko /tmp/vendor_mnt/lib/modules/qca_cld3_wlan.ko
-    cp -f $AKHOME/vdlkm/gspca_main.ko /tmp/vendor_mnt/lib/modules/gspca_main.ko
-    chmod 644 /tmp/vendor_mnt/lib/modules/qca_cld3_wlan.ko /tmp/vendor_mnt/lib/modules/gspca_main.ko
-    if cmp -s $AKHOME/vdlkm/qca_cld3_wlan.ko /tmp/vendor_mnt/lib/modules/qca_cld3_wlan.ko; then
-      ui_print "Modules updated OK (verified)."
-    else
-      ui_print "WARNING: module copy verify FAILED - WiFi module NOT updated!"
-    fi
-    sync
-    umount /tmp/vendor_mnt
-  else
-    ui_print "WARNING: could not mount vendor - WiFi module NOT updated!"
-  fi
-else
-  ui_print "WARNING: vendor partition not found - modules NOT updated!"
-fi
+ui_print "Kernel flashed. Now install the BilluHunter modules zip"
+ui_print "from the KernelSU app (patched Wi-Fi driver is in there)."
 ## end install

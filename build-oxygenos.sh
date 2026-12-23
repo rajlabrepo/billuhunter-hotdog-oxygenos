@@ -1234,6 +1234,14 @@ fi
 "$KSRC/scripts/config" --file "$KOUT/.config" \
   --enable LTO_NONE --disable THINLTO --disable LTO_CLANG \
   --disable SHADOW_CALL_STACK --enable ROP_PROTECTION_NONE || true
+# Stock F.22 config: MODULE_SIG=y, MODULE_SIG_FORCE=y, SIG_SHA512.
+# Match the stock hash so sign-file output matches kernel expectation.
+"$KSRC/scripts/config" --file "$KOUT/.config" \
+  --enable MODULE_SIG --enable MODULE_SIG_SHA512 \
+  --disable MODULE_SIG_SHA1 --disable MODULE_SIG_SHA224 \
+  --disable MODULE_SIG_SHA256 --disable MODULE_SIG_SHA384 \
+  --disable MODULE_SIG_SHA3_256 --disable MODULE_SIG_SHA3_384 \
+  --disable MODULE_SIG_SHA3_512 || true
 "$KSRC/scripts/config" --file "$KOUT/.config" --disable LOCALVERSION_AUTO || true
 # Sir order 2026-12-23: name visible in version line (Settings About)
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
@@ -1250,10 +1258,27 @@ grep -q '^CONFIG_LOCALVERSION="-perf-BilluHunter"' "$KOUT/.config" || die "LOCAL
 echo "config parity verified: LTO_NONE=y, ThinLTO off, Shadow Call Stack off"
 grep -E "^CONFIG_KSU=|^CONFIG_KSU_SUSFS=|^CONFIG_TCP_CONG_BBR2=|^CONFIG_R8188EU=" "$KOUT/.config" || true
 # Fail-hard feature asserts (2026-12-24): silent config loss must stop build.
-for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET; do
+for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_MODULE_SIG; do
   grep -qE "^${cfg}=(y|m)$" "$KOUT/.config" || die "$cfg missing in final .config - refusing to build"
 done
-echo "feature config verified: KSU, SUSFS, HID, BT_RFCOMM, CAN, USB_GADGET"
+grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$KOUT/.config" \
+  || die "CONFIG_MODULE_SIG_SHA512 missing in final .config - stock F.22 expects sha512 signing"
+echo "feature config verified: KSU, SUSFS, HID, BT_RFCOMM, CAN, USB_GADGET, MAC80211, CFG80211, OVERLAY_FS, MODULE_SIG_SHA512"
+# Fragment-vs-final diff gate: every fragment symbol olddefconfig dropped
+# is listed in the log (never silent). Critical symbols already die above;
+# the rest must be reviewed in the build report, not assumed present.
+FRAG_DROPPED="$WORK/fragment-dropped.txt"; : > "$FRAG_DROPPED"
+while IFS='=' read -r sym val; do
+  case "$sym" in CONFIG_*) ;; *) continue;; esac
+  case "$val" in y|m) ;; *) continue;; esac
+  grep -qE "^${sym}=(y|m)$" "$KOUT/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"
+done < "$SCRIPT_DIR/nethunter-full.config"
+echo "fragment symbols dropped by olddefconfig: $(wc -l < "$FRAG_DROPPED") (listed below, review required)"
+cat "$FRAG_DROPPED"
+# R1 warning (2026-12-24, unverified): stock release 4.14.180-perf+ with
+# MODVERSIONS+SIG_FORCE; our LOCALVERSION changes vermagic, so the 32
+# stock vendor modules may refuse to load. Test-boot lsmod proof required.
+echo "WARNING R1: vermagic differs from stock 4.14.180-perf+ - stock vendor module load UNVERIFIED, test-boot proof required"
 echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
 
 # -------------------------------------------------------------- kernel build
@@ -1286,8 +1311,12 @@ echo "raw modules collected: $(find "$RAW" -name '*.ko' | wc -l)"
 # ------------------------------------------------------- patched QCACLD WLAN
 # Proven method: V0lk3n's QCACLD-3.0 overlay (frame injection subsystem +
 # global monitor mode hardening) on top of our tree, built as M= module
-# against the main build output. Ships inside the AnyKernel3 zip (vdlkm/)
-# and replaces the ROM's stock wlan.ko, whose CRCs do not match this kernel.
+# against the main build output. Ships inside the MODULE zip (Option B,
+# 2026-12-24): F.22 vendor is EROFS read-only with no vendor_dlkm, so the
+# patched driver is bind-mounted over /vendor/lib/modules/qca_cld3_wlan.ko
+# at post-fs-data, before vendor init insmods it. Kernel zip = kernel only.
+# NOTE: bundled QCACLD is 5.1-generation, stock F.22 is 5.2.022.4J -
+# firmware/board-data pairing on F.22 is UNVERIFIED.
 if [ "$SKIP_QCACLD" = "0" ]; then
   stage "7 - Patched QCACLD-3.0 WLAN"
   # Driver + dependency ship inside this package (vendor-drivers.tar.xz,
@@ -1489,14 +1518,17 @@ fi
 stage "9 - Strip + sign modules"
 SIGN_FILE="$KOUT/scripts/sign-file"
 [ -x "$SIGN_FILE" ] || die "sign-file not built"
+grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$KOUT/.config" \
+  || die "final .config is not MODULE_SIG_SHA512 - refusing to sign with wrong hash"
 TOTAL_KO=$(ls "$RAW"/*.ko | wc -l); N_KO=0
 for ko in "$RAW"/*.ko; do
   base=$(basename "$ko"); N_KO=$((N_KO+1))
   [ $((N_KO % 100)) -eq 0 ] && say "strip + sign: $N_KO/$TOTAL_KO modules"
   $LLVM_STRIP --strip-debug "$ko" -o "$MODSTAGE/$base"
-  "$SIGN_FILE" sha256 "$WORK/keys/signing_key.pem" "$WORK/keys/signing_key.x509" "$MODSTAGE/$base"
+  "$SIGN_FILE" sha512 "$WORK/keys/signing_key.pem" "$WORK/keys/signing_key.x509" "$MODSTAGE/$base" \
+    || die "sign-file sha512 failed for $base"
 done
-echo "stripped + signed: $(ls "$MODSTAGE" | wc -l) modules"
+echo "stripped + signed (sha512, stock F.22 hash): $(ls "$MODSTAGE" | wc -l) modules"
 
 # ------------------------------------------------------------------ firmware
 stage "10 - Firmware collection (bundled, no clone)"
@@ -1534,9 +1566,10 @@ AK3="$WORK/pack-ak3"
 # tools/ binaries keep their +x bits. (Attempt 33, 2026-12-10 05:31 IST.)
 rm -rf "$AK3"; cp -a --no-preserve=ownership "$SCRIPT_DIR/ak3-template" "$AK3"
 cp "$RAW/Image" "$AK3/Image"
-mkdir -p "$AK3/vdlkm"
-cp "$MODSTAGE/qca_cld3_wlan.ko" "$AK3/vdlkm/qca_cld3_wlan.ko" || die "patched wlan missing for AK3 vdlkm"
-cp "$MODSTAGE/gspca_main.ko" "$AK3/vdlkm/gspca_main.ko" || note "gspca_main.ko not in set"
+# Option B: kernel zip carries the kernel ONLY. No vdlkm/ staging, no
+# vendor mount/copy (F.22 vendor is EROFS read-only). Patched QCACLD
+# goes in the module zip below; gspca_main is a normal manual module.
+[ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm staging present - Option B kernel zip must be kernel only"
 run_live "AnyKernel3 zip packaging" bash -c "cd '$AK3' && zip -r -q -1 '$DIST/BilluHunter-NetHunter-Kernel-hotdog.zip' ."
 echo "AnyKernel3 zip done"
 
@@ -1546,7 +1579,7 @@ mkdir -p "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
 : > "$PACK/modules.tsv.new"
 while read -r name; do
   [ -z "$name" ] && continue
-  [ "$name" = "gspca_main.ko" ] && continue # vendor copy ships only in kernel zip
+  [ "$name" = "gspca_main.ko" ] && continue # ships as manual module below (no stock vendor copy on F.22)
   if [ -f "$MODSTAGE/$name" ]; then
     cp "$MODSTAGE/$name" "$PACK/backend/$name"
     ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
@@ -1556,13 +1589,20 @@ while read -r name; do
 done < "$SCRIPT_DIR/backend-list.txt"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
-  [ "$name" = "qca_cld3_wlan.ko" ] && continue # vendor copy ships only in kernel zip
-  [ "$name" = "gspca_main.ko" ] && continue
+  [ "$name" = "qca_cld3_wlan.ko" ] && continue # Option B vendor overlay below, not a manual-load module
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
   _n="${name%.ko}"; _n="${_n//-/_}"
   echo -e "$_n\tmanual\t$name" >> "$PACK/modules.tsv.new"
 done
+# Option B: patched QCACLD at the vendor overlay path inside the module
+# zip. post-fs-data.sh (pack-skeleton) bind-mounts it over the stock
+# /vendor/lib/modules/qca_cld3_wlan.ko before vendor init insmods it;
+# the overlay path is the fallback if a metamodule mounts system/vendor.
+mkdir -p "$PACK/system/vendor/lib/modules"
+cp "$MODSTAGE/qca_cld3_wlan.ko" "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko" \
+  || die "patched wlan missing for module zip Option B overlay"
+chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
@@ -1591,8 +1631,12 @@ awk -F'\t' '$1 ~ /-/ {bad=1} END {exit bad}' "$PACK/modules.tsv" || die "modules
 [ "$(wc -l < "$PACK/modules.tsv")" = "$MODCOUNT" ] || die "modules.tsv count mismatch vs modules"
 grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK uppercase missing"
 grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE uppercase missing"
-grep -q '/dev/block/mapper/vendor' "$AK3/anykernel.sh" || die "AK3 vendor mapper path missing"
 grep -q 'OxygenOS' "$AK3/anykernel.sh" || die "AK3 OxygenOS ROM assert missing"
+# Option B guards: no vendor mount/copy may creep back into the kernel zip.
+if grep -qE 'mount.*vendor|vdlkm|/tmp/vendor_mnt' "$AK3/anykernel.sh"; then
+  die "AK3 vendor mount/copy block present - F.22 vendor is EROFS, Option B is module-zip only"
+fi
+[ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm staging present - kernel zip must be kernel only"
 grep -q 'B I L L U H U N T E R' "$AK3/anykernel.sh" || die "kernel banner name missing"
 grep -q 'B I L L U H U N T E R' "$PACK/customize.sh" || die "modules banner name missing"
 grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
@@ -1601,10 +1645,13 @@ grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules
 grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missing in service.sh"
 grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
 grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
-[ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "vendor driver duplicate in module zip"
-[ ! -e "$PACK/backend/gspca_main.ko" ] || die "vendor driver duplicate in module zip"
-[ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip"
-echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
+[ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "QCACLD duplicate as manual module - Option B overlay only"
+[ -f "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko" ] || die "patched QCACLD missing at module Option B overlay path"
+[ -f "$PACK/post-fs-data.sh" ] || die "post-fs-data.sh missing from module zip - Option B bind would never run"
+grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind-mount missing"
+grep -q 'vendor_file' "$PACK/post-fs-data.sh" || die "post-fs-data SELinux vendor_file chcon missing"
+grep -q 'qcacld-optionb' "$PACK/service.sh" || die "per-boot QCACLD proof missing in service.sh"
+echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 kernel-only + Option B overlay OK"
 sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
 sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22|" "$PACK/module.prop"
 run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."

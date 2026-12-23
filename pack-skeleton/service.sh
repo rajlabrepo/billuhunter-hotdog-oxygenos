@@ -39,6 +39,27 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') nh-fwbind(integrated): $*" >> $LOG; }
 
 log "=== start (pid $$, integrated final-pack) ==="
 
+# --- QCACLD Option B per-boot proof (OxygenOS F.22, 2026-12-24) ---
+# Stock F.22 driver is 5.2.022.4J; our patched driver is 5.1-generation.
+# If the stock version loaded, the post-fs-data bind missed its window
+# and monitor/injection is NOT active - log FAIL loudly, never silent.
+QLOG=$LOGDIR/qcacld-optionb.log
+qlog() { echo "$(date '+%Y-%m-%d %H:%M:%S') qcacld-optionb-proof: $*" >> $QLOG; }
+qi=0
+while [ ! -f /sys/module/wlan/version ] && [ $qi -lt 30 ]; do
+  sleep 2; qi=$((qi + 1))
+done
+if [ -f /sys/module/wlan/version ]; then
+  QVER=$(cat /sys/module/wlan/version 2>/dev/null)
+  case "$QVER" in
+    *5.2.022.4J*) qlog "FAIL: STOCK QCACLD loaded ($QVER) - Option B bind missed, monitor/injection NOT active" ;;
+    *) qlog "OK: patched QCACLD loaded (version: $QVER)" ;;
+  esac
+else
+  qlog "FAIL: /sys/module/wlan/version missing after wait - wlan driver not loaded, check dmesg/avc"
+fi
+[ -d /sys/class/net/wlan0 ] && qlog "wlan0 present" || qlog "FAIL: wlan0 missing"
+
 # --- NEW (A): double-bind guard [UNTESTED - to be verified after flashing] ---------
 # If the old separate billuhunter_fwbind module is still active, IT will
 # do the bind on this boot; binding from two places = risk of conflict.
