@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write is required for the job token to see/download DRAFT release
+  # assets (boot base); read-only token cannot see drafts.
+  contents: write
 
 jobs:
   build:
