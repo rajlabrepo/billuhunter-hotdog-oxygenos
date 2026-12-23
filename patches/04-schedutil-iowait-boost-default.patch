@@ -1,0 +1,20 @@
+# blu_spark "modded schedutil" - the ONLY change to cpufreq_schedutil.c in
+# engstk/op7 source history: commit c2c4c631aa "cpufreq: schedutil: make
+# iowait boost on by default" (plus ec1b37a07b which added the tunable;
+# our tree already has the tunable, see line 563 show/store).
+# Effect: I/O-bound tasks boost freq on wakeup by default; tunable stays
+# user-switchable at /sys/devices/system/cpu/cpufreq/policy*/schedutil/
+# iowait_boost_enable. NOTE: this is a PERFORMANCE-side tweak; battery
+# effect is workload-dependent (faster I/O completion = earlier idle).
+#
+--- a/kernel/sched/cpufreq_schedutil.c
++++ b/kernel/sched/cpufreq_schedutil.c
+@@ -781,7 +781,7 @@
+ 				cpufreq_policy_transition_delay_us(policy);
+ 	tunables->down_rate_limit_us =
+ 				cpufreq_policy_transition_delay_us(policy);
+-	tunables->iowait_boost_enable = false;
++	tunables->iowait_boost_enable = true;
+ 
+ 	policy->governor_data = sg_policy;
+ 	sg_policy->tunables = tunables;

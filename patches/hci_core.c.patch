@@ -1,0 +1,20 @@
+--- a/net/bluetooth/hci_core.c
++++ b/net/bluetooth/hci_core.c
+@@ -297,8 +297,15 @@
+ 	/* Read Current IAC LAP */
+ 	hci_req_add(req, HCI_OP_READ_CURRENT_IAC_LAP, 0, NULL);
+ 
+-	/* Clear Event Filters */
+-	if (!test_bit(HCI_QUIRK_BROKEN_EVENT_FILTER, &req->hdev->quirks)) {
++	/* Clear Event Filters; some fake CSR controllers lock up after
++	 * setting this type of filter, so avoid sending the request
++	 * altogether. HCI_QUIRK_BROKEN_EVENT_FILTER is the legacy local
++	 * name of the same workaround from the previous fix and is still
++	 * honoured so the older btusb module keeps working with this
++	 * kernel.
++	 */
++	if (!test_bit(HCI_QUIRK_BROKEN_FILTER_CLEAR_ALL, &req->hdev->quirks) &&
++	    !test_bit(HCI_QUIRK_BROKEN_EVENT_FILTER, &req->hdev->quirks)) {
+ 		flt_type = HCI_FLT_CLEAR_ALL;
+ 		hci_req_add(req, HCI_OP_SET_EVENT_FLT, 1, &flt_type);
+ 	}

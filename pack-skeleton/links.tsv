@@ -1,0 +1,7 @@
+# BilluHunter universal link table: program feature services(comma-list or -)
+bluebinder bluebinder -
+cansend can -
+candump can -
+rtl_sdr sdr -
+hackrf_info sdr -
+kismet kismet dbus,bluetooth

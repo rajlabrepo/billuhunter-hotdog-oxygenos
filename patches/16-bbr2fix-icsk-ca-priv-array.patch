@@ -1,0 +1,12 @@
+BBR2-FIX one-line patch — applied on top of the buggy BBR2 tree (BUILD-10-BBR2).
+Root cause: ICSK_CA_PRIV_SIZE was raised to 216 but the array stayed 88 bytes;
+BBR2 state (216 B) overflowed 128 B into tcp_sock fields, resetting every
+connection on first data. Fix: size the array from the macro, as in Dora.
+Verified in tree: kernel-bbr2exp/include/net/inet_connection_sock.h line 147
+carries the fixed form; the pre-fix form was 88 / sizeof(u64).
+
+--- a/include/net/inet_connection_sock.h
++++ b/include/net/inet_connection_sock.h
+@@ -147,1 +147,1 @@
+-	u64			  icsk_ca_priv[88 / sizeof(u64)];
++	u64			  icsk_ca_priv[ICSK_CA_PRIV_SIZE / sizeof(u64)];

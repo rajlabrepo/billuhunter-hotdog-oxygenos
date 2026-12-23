@@ -1,0 +1,758 @@
+8188eu	
+8192eu	
+88XXau	
+a8293	
+acecad	
+adutux	
+af9013	
+af9033	
+aim_cdev	mostcore
+aim_network	mostcore
+aim_sound	mostcore
+aim_v4l2	mostcore
+aiptek	
+aircable	
+airspy	
+appledisplay	
+ar5523	
+ark3116	
+as102_fe	
+at76c50x_usb	
+atbm8830	
+ath	
+ath10k_core	mac80211 ath
+ath10k_usb	ath10k_core
+ath3k	
+ath6kl_core	
+ath6kl_usb	ath6kl_core
+ath9k_common	ath9k_hw
+ath9k_htc	ath9k_hw ath9k_common
+ath9k_hw	
+ati_remote	
+ati_remote2	
+atm	
+atusb	mac802154
+au0828	tveeprom
+au8522_common	
+au8522_decoder	au8522_common
+au8522_dig	au8522_common
+b2c2_flexcop_usb	
+b2c2_flexcop	cx24113 cx24123 s5h1420
+bas_gigaset	gigaset
+bcm203x	
+bcm3510	
+belkin_sa	
+bfusb	
+bnep	
+bpa10x	hci_uart
+brcmfmac	brcmutil
+brcmutil	
+btbcm	
+btintel	
+btrtl	
+btusb	btintel btrtl btbcm
+can_bcm	can
+can_dev	
+can_gw	can
+can_isotp	
+can_raw	can
+can	
+carl9170	
+catc	
+cdc_acm	
+cdc_phonet	phonet
+cdc_wdm	
+cdc_eem	
+cdc_mbim	
+cec	
+ch341	
+ch343	
+ch9200	
+chaoskey	
+cm109	
+comedi	
+comedi_usb	comedi
+cp210x	
+cpia2	
+crc_itu_t	
+cs53l32a	
+cx22700	
+cx22702	
+cx231xx_alsa	cx231xx
+cx231xx_dvb	cx231xx
+cx231xx	cx2341x tveeprom
+cx2341x	
+cx24113	
+cx24116	
+cx24120	
+cx24123	
+cx25840	
+cx82310_eth	
+cxacru	usbatm atm
+cxd2820r	
+cyberjack	
+cypress_cy7c63	
+cypress_firmware	
+cypress_m8	
+cytherm	
+dib0070	
+dib0090	
+dib3000mb	
+dib3000mc	dibx000_common
+dib7000m	dibx000_common
+dib7000p	dibx000_common
+dib8000	dibx000_common
+dib9000	dibx000_common
+dibx000_common	
+digi_acceleport	
+dln2	
+dm9601	
+drx39xyj	
+drxd	
+drxk	
+ds3000	
+dsbr100	
+dt9812	comedi_usb comedi
+dvb_as102	
+dvb_pll	
+dvb_ttusb_budget	
+dvb_usb_a800	
+dvb_usb_af9005_remote	
+dvb_usb_af9005	
+dvb_usb_af9015	dvb_usb_v2
+dvb_usb_af9035	dvb_usb_v2
+dvb_usb_anysee	dvb_usb_v2
+dvb_usb_au6610	dvb_usb_v2
+dvb_usb_az6007	dvb_usb_v2 cypress_firmware
+dvb_usb_az6027	stb6100 stb0899
+dvb_usb_ce6230	dvb_usb_v2
+dvb_usb_cinergyT2	
+dvb_usb_cxusb	dib0070
+dvb_usb_dib0700	dib0070 dib0090 dib3000mc dib7000m
+dvb_usb_dibusb_common	
+dvb_usb_dibusb_mb	
+dvb_usb_dibusb_mc_common	dib3000mc
+dvb_usb_dibusb_mc	
+dvb_usb_digitv	
+dvb_usb_dtt200u	
+dvb_usb_dtv5100	
+dvb_usb_dvbsky	dvb_usb_v2 m88ds3103
+dvb_usb_dw2102	
+dvb_usb_ec168	dvb_usb_v2
+dvb_usb_friio	
+dvb_usb_gl861	dvb_usb_v2
+dvb_usb_gp8psk	
+dvb_usb_lmedm04	dvb_usb_v2
+dvb_usb_m920x	
+dvb_usb_mxl111sf	dvb_usb_v2 tveeprom
+dvb_usb_nova_t_usb2	
+dvb_usb_opera	
+dvb_usb_pctv452e	
+dvb_usb_rtl28xxu	dvb_usb_v2
+dvb_usb_technisat_usb2	
+dvb_usb_ttusb2	
+dvb_usb_umt_010	
+dvb_usb_vp702x	
+dvb_usb_vp7045	
+dvb_usb	
+dvb_usb_v2	
+e4000	
+ec100	
+eeprom_93cx6	
+em28xx_alsa	em28xx
+em28xx_dvb	em28xx
+em28xx_rc	em28xx
+em28xx_v4l	em28xx
+em28xx	tveeprom
+emi26	
+emi62	
+empeg	
+ems_usb	
+esd_usb2	
+ezusb	
+f81232	
+f81534	
+fc0011	
+fc0012	
+fc0013	
+fc2580	
+ftdi_elan	
+ftdi_sio	
+garmin_gps	
+gdmtty	
+gdmulte	
+gigaset	kernelcapi
+gl620a	
+go7007_loader	cypress_firmware
+go7007_usb	go7007
+go7007	
+gp8psk_fe	
+gpio_dln2	dln2
+gpio_viperboard	
+gs_usb	
+gspca_benq	gspca_main
+gspca_conex	gspca_main
+gspca_cpia1	gspca_main
+gspca_dtcs033	gspca_main
+gspca_etoms	gspca_main
+gspca_finepix	gspca_main
+gspca_gl860	gspca_main
+gspca_jeilinj	gspca_main
+gspca_jl2005bcd	gspca_main
+gspca_kinect	gspca_main
+gspca_konica	gspca_main
+gspca_m5602	gspca_main
+gspca_main	
+gspca_mars	gspca_main
+gspca_mr97310a	gspca_main
+gspca_nw80x	gspca_main
+gspca_ov519	gspca_main
+gspca_ov534	gspca_main
+gspca_ov534_9	gspca_main
+gspca_pac207	gspca_main
+gspca_pac7302	gspca_main
+gspca_pac7311	gspca_main
+gspca_se401	gspca_main
+gspca_sn9c2028	gspca_main
+gspca_sn9c20x	gspca_main
+gspca_sonixb	gspca_main
+gspca_sonixj	gspca_main
+gspca_spca1528	gspca_main
+gspca_spca500	gspca_main
+gspca_spca501	gspca_main
+gspca_spca505	gspca_main
+gspca_spca506	gspca_main
+gspca_spca508	gspca_main
+gspca_spca561	gspca_main
+gspca_sq905	gspca_main
+gspca_sq905c	gspca_main
+gspca_sq930x	gspca_main
+gspca_stk014	gspca_main
+gspca_stk1135	gspca_main
+gspca_stv0680	gspca_main
+gspca_stv06xx	gspca_main
+gspca_sunplus	gspca_main
+gspca_t613	gspca_main
+gspca_topro	gspca_main
+gspca_touptek	gspca_main
+gspca_tv8532	gspca_main
+gspca_vc032x	gspca_main
+gspca_vicam	gspca_main
+gspca_xirlink_cit	gspca_main
+gspca_zc3xx	gspca_main
+gtco	
+hackrf	
+hanwang	
+hci_uart	
+hci_vhci	
+hdm_usb	mostcore
+hdpvr	
+hfc_usb	hisax
+hfcsusb	mISDN_core
+hi311x	
+hid_accutouch	
+hid_alps	
+hid_appleir	
+hid_asus	
+hid_aureal	
+hid_cmedia	
+hid_corsair	
+hid_cp2112	
+hid_elo	
+hid_gembird	
+hid_gfrm	
+hid_gt683r	
+hid_icade	
+hid_ite	
+hid_led	
+hid_lenovo	
+hid_mf	
+hid_nti	
+hid_penmount	
+hid_retrode	
+hid_rmi	rmi_core
+hid_sensor_custom	
+hid_sensor_hub	
+hid_steelseries	
+hid_udraw_ps3	
+hid_xinmo	
+hidp	
+hisax	isdn
+hisax_st5481	isdnhdlc hisax
+hlcan	
+hso	
+huawei_cdc_ncm	
+i2c_diolan_u2c	
+i2c_dln2	dln2
+i2c_robotfuzz_osif	
+i2c_tiny_usb	
+i2c_viperboard	
+idmouse	
+ieee802154	
+ieee802154_socket	ieee802154
+iforce	
+igorplugusb	
+iguanair	
+imon	
+ims_pcu	
+input_polldev	
+int51x1	
+io_edgeport	
+io_ti	
+iowarrior	
+ipaq	
+ipheth	
+ipw	usb_wwan
+ir_imon_decoder	
+ir_kbd_i2c	
+ir_usb	
+irda_usb	irda
+irda	
+isdn	
+isdnhdlc	
+isl6421	
+isl6423	
+it913x	
+itd1000	
+iuu_phoenix	
+ix2505v	
+joydev	
+kalmia	
+kaweth	
+kbtab	
+kernelcapi	
+keyspan	
+keyspan_pda	ezusb
+keyspan_remote	
+kingsun_sir	irda
+kl5kusb105	
+kobil_sct	
+ks959_sir	irda
+ksdazzle_sir	irda
+kvaser_usb	
+ldusb	
+legousbtower	
+lg_vl600	
+lg2160	
+lgdt3305	
+lgdt3306a	
+lgdt330x	
+lgs8gxx	
+lib80211	
+libertas	
+libertas_tf	
+libertas_tf_usb	libertas_tf
+lnbp21	
+lnbp22	
+m88ds3103	
+m88rs2000	
+mISDN_core	
+mac80211	
+mac80211_hwsim	
+mac802154	ieee802154
+max2165	
+mb86a20s	
+mcba_usb	
+mceusb	
+mcp251x	
+mcs7780	irda
+mcs7830	
+mct_u232	
+mdc800	
+memstick	
+metro_usb	
+microtek	
+mn88472	
+mn88473	
+mos7720	
+mos7840	
+mostcore	
+msi001	
+msi2500	
+msm_geni_ir	
+msp3400	
+mt2060	
+mt2063	
+mt2266	
+mt312	
+mt352	
+mt76_usb	mt76
+mt76	
+mt7601u	
+mt76x0	mt76
+mt76x2_common	mt76
+mt76x2u	mt76
+mt9v011	
+mwifiex	
+mwifiex_usb	mwifiex
+mxl111sf_demod	
+mxl111sf_tuner	
+mxl5005s	
+mxl5007t	
+mxuport	
+navman	
+nci	nfc
+nfc	
+nfc_digital	nfc
+nfcmrvl	nfc nci
+nfcmrvl_usb	nfcmrvl
+nfsd	
+ni_usb6501	comedi_usb comedi
+nxt200x	
+nxt6000	
+omninet	
+opticon	
+option	usb_wwan
+oti6858	
+ov2640	
+ov7640	
+p54common	
+p54usb	p54common
+parport	
+peak_usb	
+pegasus	
+pegasus_notetaker	
+phonet	
+pl2303	
+plusb	
+pn_pep	phonet
+port100	nfc_digital
+powermate	
+prism2_usb	
+pulse8_cec	cec
+pvrusb2	cx2341x tveeprom
+pwc	
+qcaux	
+qcserial	usb_wwan
+qm1d1c0042	
+qmi_wwan	
+qt1010	
+quatech2	
+r8188eu	
+r8192u_usb	
+r820t	
+r8712u	
+radio_keene	
+radio_ma901	
+radio_mr800	
+radio_raremono	
+radio_shark	tea575x
+radio_usb_si470x	
+radio_usb_si4713	
+rainshadow_cec	cec
+rc_adstech_dvb_t_pci	
+rc_alink_dtu_m	
+rc_anysee	
+rc_apac_viewcomp	
+rc_astrometa_t2hybrid	
+rc_asus_pc39	
+rc_asus_ps3_100	
+rc_ati_tv_wonder_hd_600	
+rc_ati_x10	
+rc_avermedia_a16d	
+rc_avermedia_cardbus	
+rc_avermedia_dvbt	
+rc_avermedia_m135a	
+rc_avermedia_m733a_rm_k6	
+rc_avermedia_rm_ks	
+rc_avermedia	
+rc_avertv_303	
+rc_azurewave_ad_tu700	
+rc_behold_columbus	
+rc_behold	
+rc_budget_ci_old	
+rc_cec	
+rc_cinergy_1400	
+rc_cinergy	
+rc_core	
+rc_d680_dmb	
+rc_delock_61959	
+rc_dib0700_nec	
+rc_dib0700_rc5	
+rc_digitalnow_tinytwin	
+rc_digittrade	
+rc_dm1105_nec	
+rc_dntv_live_dvb_t	
+rc_dntv_live_dvbt_pro	
+rc_dtt200u	
+rc_dvbsky	
+rc_dvico_mce	
+rc_dvico_portable	
+rc_em_terratec	
+rc_encore_enltv_fm53	
+rc_encore_enltv	
+rc_encore_enltv2	
+rc_evga_indtube	
+rc_eztv	
+rc_flydvb	
+rc_flyvideo	
+rc_fusionhdtv_mce	
+rc_gadmei_rm008z	
+rc_geekbox	
+rc_genius_tvgo_a11mce	
+rc_gotview7135	
+rc_hauppauge	
+rc_hisi_poplar	
+rc_hisi_tv_demo	
+rc_imon_mce	
+rc_imon_pad	
+rc_imon_rsc	
+rc_iodata_bctv7e	
+rc_it913x_v1	
+rc_it913x_v2	
+rc_kaiomy	
+rc_kworld_315u	
+rc_kworld_pc150u	
+rc_kworld_plus_tv_analog	
+rc_leadtek_y04g0051	
+rc_lme2510	
+rc_manli	
+rc_medion_x10_digitainer	
+rc_medion_x10_or2x	
+rc_medion_x10	
+rc_msi_digivox_ii	
+rc_msi_digivox_iii	
+rc_msi_tvanywhere_plus	
+rc_msi_tvanywhere	
+rc_nebula	
+rc_nec_terratec_cinergy_xs	
+rc_norwood	
+rc_npgtech	
+rc_pctv_sedna	
+rc_pinnacle_color	
+rc_pinnacle_grey	
+rc_pinnacle_pctv_hd	
+rc_pixelview_002t	
+rc_pixelview_mk12	
+rc_pixelview_new	
+rc_pixelview	
+rc_powercolor_real_angel	
+rc_proteus_2309	
+rc_purpletv	
+rc_pv951	
+rc_rc6_mce	
+rc_real_audio_220_32_keys	
+rc_reddo	
+rc_snapstream_firefly	
+rc_streamzap	
+rc_su3000	
+rc_tango	
+rc_tbs_nec	
+rc_technisat_ts35	
+rc_technisat_usb2	
+rc_terratec_cinergy_c_pci	
+rc_terratec_cinergy_s2_hd	
+rc_terratec_cinergy_xs	
+rc_terratec_slim_2	
+rc_terratec_slim	
+rc_tevii_nec	
+rc_tivo	
+rc_total_media_in_hand_02	
+rc_total_media_in_hand	
+rc_trekstor	
+rc_tt_1500	
+rc_twinhan_dtv_cab_ci	
+rc_twinhan1027	
+rc_videomate_m1f	
+rc_videomate_s350	
+rc_videomate_tv_pvr	
+rc_winfast_usbii_deluxe	
+rc_winfast	
+rc_zx_irdec	
+redrat3	
+rfcomm	
+rmi_core	
+rndis_host	
+rndis_wlan	
+rsi_91x	
+rsi_sdio	rsi_91x
+rsi_usb	rsi_91x
+rt2500usb	rt2x00lib rt2x00usb
+rt2800lib	mac80211 rt2x00lib
+rt2800usb	rt2x00lib rt2800lib rt2x00usb
+rt2x00lib	mac80211
+rt2x00usb	rt2x00lib mac80211
+rt73usb	rt2x00lib rt2x00usb
+rtl2830	
+rtl2832	
+rtl2832_sdr	
+rtl8150	
+rtl8187	
+rtl8188fu	
+rtl8192c_common	
+rtl8192cu	
+rtl8xxxu	mac80211
+rtl_usb	rtlwifi
+rtlwifi	
+rts5208	
+rtsx_usb	
+rtsx_usb_ms	memstick rtsx_usb
+rtsx_usb_sdmmc	rtsx_usb
+rtw88_8723d	rtw88_core rtw88_8723x
+rtw88_8723du	rtw88_usb rtw88_8723d
+rtw88_8723x	rtw88_core
+rtw88_8821c	rtw88_core
+rtw88_8821cu	rtw88_usb rtw88_8821c
+rtw88_8822b	rtw88_core
+rtw88_8822bu	rtw88_usb rtw88_8822b
+rtw88_8822c	rtw88_core
+rtw88_8822cu	rtw88_usb rtw88_8822c
+rtw88_core	
+rtw88_usb	rtw88_core
+s2250	
+s2255drv	
+s5h1409	
+s5h1411	
+s5h1420	
+s5h1432	
+s921	
+saa7115	
+safe_serial	
+serport	
+shark2	
+si2157	
+si2165	
+si2168	
+si21xx	
+si4713	
+sierra	
+sierra_net	
+sisusbvga	
+slcan	
+smsc75xx	
+smsc95xx	
+smsdvb	smsmdtv
+smsmdtv	
+smsusb	smsmdtv
+snd_bcd2000	
+snd_ua101	
+snd_usb_caiaq	
+snd_usb_hiface	
+snd_usb_line6	
+snd_usb_pod	
+snd_usb_podhd	
+snd_usb_toneport	
+snd_usb_variax	
+sony_btf_mpx	
+sp2	
+spcp8x5	
+speedtch	usbatm atm
+spi_dln2	dln2
+sr9700	
+sr9800	
+ssu100	
+stb0899	
+stb6000	
+stb6100	
+stir4200	irda
+stk1160	
+stkwebcam	
+streamzap	
+stv0288	
+stv0297	
+stv0299	
+stv0900	
+stv090x	
+stv6110	
+stv6110x	
+sur40	
+symbolserial	
+tc90522	
+tda10023	
+tda10048	
+tda1004x	
+tda10071	
+tda10086	
+tda18212	
+tda18218	
+tda18271c2dd	
+tda8083	
+tda826x	
+tea575x	
+ti_usb_3410_5052	
+tm6000_alsa	tm6000
+tm6000_dvb	tm6000
+tm6000	
+trancevibrator	
+ts2020	
+ttpci_eeprom	
+ttusb_dec	ttusbdecfe
+ttusbdecfe	
+ttusbir	
+tua9001	
+tuner	
+tvaudio	
+tveeprom	
+tvp5150	
+tw2804	
+tw9903	
+tw9906	
+uas	
+uda1342	
+udl	
+ueagle_atm	usbatm atm
+ums_alauda	
+ums_cypress	
+ums_datafab	
+ums_eneub6250	
+ums_freecom	
+ums_isd200	
+ums_jumpshot	
+ums_karma	
+ums_onetouch	
+ums_realtek	
+ums_sddr09	
+ums_sddr55	
+ums_usbat	
+upd78f0730	
+usb_serial_simple	
+usb8xxx	libertas
+usb_8dev	
+usb_debug	
+usb_gigaset	gigaset
+usb_wwan	
+usbatm	atm
+usbdux	comedi_usb comedi
+usbduxfast	comedi_usb comedi
+usbduxsigma	comedi_usb comedi
+usbip_core	
+usbip_host	
+usblcd	
+usbled	
+usblp	
+usbmon	
+usbsevseg	
+usbtmc	
+usbtouchscreen	
+usbtv	
+usbvision	
+ushc	
+uss720	parport
+v4l2_fwnode	
+vcan	
+ves1820	
+vhci_hcd	
+videobuf_core	
+videobuf_dvb	
+videobuf_vmalloc	
+viperboard	
+viperboard_adc	
+visor	
+vmk80xx	comedi_usb comedi
+vt6656_stage	
+vub300	
+whiteheat	ezusb
+wishbone_serial	
+wm8775	
+xr_serial	
+xsens_mt	
+xusbatm	usbatm
+yealink	
+yurex	
+zd1201	
+zd1211rw	
+zd1301	dvb_usb_v2 zd1301_demod
+zd1301_demod	
+zl10039	
+zl10353	
+zr364xx	

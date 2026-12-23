@@ -1,0 +1,26 @@
+--- a/drivers/media/dvb-frontends/drxd_hard.c
++++ b/drivers/media/dvb-frontends/drxd_hard.c
+@@ -2141,7 +2141,6 @@
+ 			}
+ 			break;
+ 		}
+-		status = status;
+ 		if (status < 0)
+ 			break;
+ 
+@@ -2252,7 +2251,6 @@
+ 			break;
+ 
+ 		}
+-		status = status;
+ 		if (status < 0)
+ 			break;
+ 
+@@ -2319,7 +2317,6 @@
+ 			}
+ 			break;
+ 		}
+-		status = status;
+ 		if (status < 0)
+ 			break;
+ 

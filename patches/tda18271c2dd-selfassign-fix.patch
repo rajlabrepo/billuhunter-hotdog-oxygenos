@@ -1,0 +1,10 @@
+--- a/drivers/media/dvb-frontends/tda18271c2dd.c
++++ b/drivers/media/dvb-frontends/tda18271c2dd.c
+@@ -674,7 +674,6 @@
+ 			Count = 200000;
+ 			wait = true;
+ 		}
+-		status = status;
+ 		if (status < 0)
+ 			break;
+ 		if (CID_Gain >= CID_Target) {

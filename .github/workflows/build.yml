@@ -1,0 +1,94 @@
+name: Build BilluHunter OxygenOS hotdog (manual only - do not run without Sir approval)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Ubuntu 24.04 is required: the pinned toolchain packages are the
+    # Ubuntu 24.04 (noble) builds and libllvm18 needs libc6 >= 2.38,
+    # which ubuntu-22.04 (glibc 2.35) does not have - clang then fails
+    # to even start and the pinned-version check in build-oxygenos.sh fails.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Disk freeing runs in the background while apt installs; both
+      # finish before the build needs the space.
+      # ccache MUST be in the apt list: build-oxygenos.sh enables the
+      # compiler cache only when ccache is installed, and earlier
+      # GitHub builds ran without it (no cache at all).
+      - name: Free disk space + install host build tools (parallel)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" /opt/hostedtoolcache/CodeQL &
+          FREE_PID=$!
+          sudo docker image prune --all --force >/dev/null 2>&1 &
+          DOCKER_PID=$!
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openssl python3 cpio bc flex bison perl make tar xz-utils curl dpkg-dev libssl-dev libelf-dev ccache
+          wait $FREE_PID
+          wait $DOCKER_PID || true
+          df -h /
+
+      # Compiler cache: unchanged files are not recompiled on the
+      # next build. build-oxygenos.sh uses $HOME/nethunter-oxygenos-build/ccache.
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/nethunter-oxygenos-build/ccache
+          key: oxygenos-kernel-ccache-${{ hashFiles('build-oxygenos.sh', 'nethunter-full.config', 'patches/**') }}
+          restore-keys: |
+            oxygenos-kernel-ccache-
+
+      # Pinned toolchain tree: when restored and exact, build-oxygenos.sh
+      # skips the draft-bundle download + extraction entirely. The
+      # script re-verifies exact versions and re-downloads on any
+      # mismatch, so a stale cache cannot change the compiler.
+      - name: Restore pinned toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/nethunter-oxygenos-build/toolchain
+          key: toolchain-clang18-gcc13-v1
+
+      - name: Build kernel (auto-build script)
+        env:
+          # BOOT_BASE intentionally unset: OOS F.22 stock boot-base not supplied yet.
+          # OOS_KERNEL_COMMIT intentionally unset: script safety gate stops any run.
+          # Lets build-oxygenos.sh download the pinned toolchain bundle from
+          # this repo's draft release via the API (drafts are not
+          # public). Read-only contents permission above is enough.
+          GH_TOKEN: ${{ github.token }}
+          CCACHE_COMPRESS: "1"
+        run: |
+          export CCACHE_DIR="$HOME/nethunter-oxygenos-build/ccache"
+          mkdir -p "$CCACHE_DIR"
+          ccache -M 6G
+          ccache -z
+          bash build-oxygenos.sh --jobs "$(nproc)" 2>&1 | tee build-github.log
+
+      - name: ccache stats
+        if: always()
+        run: |
+          export CCACHE_DIR="$HOME/nethunter-oxygenos-build/ccache"
+          ccache -s || true
+
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: billuhunter-hotdog-oxygenos-build
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: warn
+          path: |
+            ~/nethunter-oxygenos-build/dist/BilluHunter-NetHunter-Kernel-hotdog.zip
+            ~/nethunter-oxygenos-build/dist/BilluHunter-NetHunter-Modules-hotdog.zip
+            ~/nethunter-oxygenos-build/dist/boot-nethunter-hotdog.img
+            ~/nethunter-oxygenos-build/dist/build-report.txt
+            build-github.log

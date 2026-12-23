@@ -1,0 +1,37 @@
+--- a/drivers/hid/hid-qvr.c	2026-12-08 08:22:57.581734100 +0000
++++ b/drivers/hid/hid-qvr.c	2026-12-08 08:23:15.993746550 +0000
+@@ -636,8 +636,6 @@
+ 	.remove = qvr_external_sensor_device_remove,
+ };
+ 
+-module_hid_driver(qvr_external_sensor_driver);
+-
+ static int __init qvr_external_sensor_init(void)
+ {
+ 	struct qvr_external_sensor *sensor = &qvr_external_sensor;
+@@ -682,6 +680,17 @@
+ 		unregister_chrdev_region(sensor->dev_no, 1);
+ 		return -ret;
+ 	}
++
++	ret = hid_register_driver(&qvr_external_sensor_driver);
++	if (ret) {
++		pr_err("%s: hid_register_driver() fail\n", __func__);
++		device_destroy(sensor->class, MKDEV(MAJOR(sensor->dev_no), 0));
++		class_destroy(sensor->class);
++		cdev_del(&sensor->cdev);
++		unregister_chrdev_region(sensor->dev_no, 1);
++		kobject_put(qvr_external_sensor_kobj);
++		return ret;
++	}
+ 	return ret;
+ }
+ 
+@@ -689,6 +698,7 @@
+ {
+ 	struct qvr_external_sensor *sensor = &qvr_external_sensor;
+ 
++	hid_unregister_driver(&qvr_external_sensor_driver);
+ 	device_destroy(sensor->class, MKDEV(MAJOR(sensor->dev_no), 0));
+ 	class_destroy(sensor->class);
+ 	cdev_del(&sensor->cdev);

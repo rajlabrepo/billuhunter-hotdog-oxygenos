@@ -1,0 +1,19 @@
+# EXPERIMENT ONLY - not part of the recommended first round.
+# Dora/nem0 run PELT-only (WALT off) with a custom 12ms halflife
+# (CONFIG_PELT_UTIL_HALFLIFE_12, Kconfig option added by nem0-z; our tree
+# offers only 32/16/8 in kernel/sched/sched-pelt.h). Our kernel is WALT-
+# primary, so PELT halflife has second-order effect only. This patch sets
+# the in-tree 16ms option for an A/B bench. Do NOT combine with any other
+# scheduler change in the same build.
+#
+--- a/arch/arm64/configs/vendor/sm8150-perf_defconfig
++++ b/arch/arm64/configs/vendor/sm8150-perf_defconfig
+@@ -5,6 +5,8 @@
+ CONFIG_HIGH_RES_TIMERS=y
+ CONFIG_IRQ_TIME_ACCOUNTING=y
+ CONFIG_SCHED_WALT=y
++# CONFIG_PELT_UTIL_HALFLIFE_32 is not set
++CONFIG_PELT_UTIL_HALFLIFE_16=y
+ CONFIG_TASKSTATS=y
+ CONFIG_TASK_XACCT=y
+ CONFIG_TASK_IO_ACCOUNTING=y

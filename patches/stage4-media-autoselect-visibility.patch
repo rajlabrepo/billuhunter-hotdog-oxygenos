@@ -1,0 +1,17 @@
+--- a/drivers/media/dvb-frontends/Kconfig
++++ b/drivers/media/dvb-frontends/Kconfig
+@@ -1,5 +1,4 @@
+ menu "Customise DVB Frontends"
+-	visible if !MEDIA_SUBDRV_AUTOSELECT || COMPILE_TEST
+ 
+ comment "Multistandard (satellite) frontends"
+ 	depends on DVB_CORE
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -21,7 +21,6 @@
+ # Encoder / Decoder module configuration
+ #
+ menu "I2C Encoders, decoders, sensors and other helper chips"
+-	visible if !MEDIA_SUBDRV_AUTOSELECT || COMPILE_TEST
+ 
+ comment "Audio decoders, processors and mixers"

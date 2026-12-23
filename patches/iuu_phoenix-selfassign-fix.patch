@@ -1,0 +1,10 @@
+--- a/drivers/usb/serial/iuu_phoenix.c
++++ b/drivers/usb/serial/iuu_phoenix.c
+@@ -479,7 +479,6 @@
+ 				}
+ 	}
+ 	P2 = ((P - PO) / 2) - 4;
+-	DIV = DIV;
+ 	PUMP = 0x04;
+ 	PBmsb = (P2 >> 8 & 0x03);
+ 	PBlsb = P2 & 0xFF;

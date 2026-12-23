@@ -1,0 +1,26 @@
+# ucan backport — BUILD-11 safe-add Phase 3 (2026-12-08)
+# Source: mainline Linux v4.19 drivers/net/can/usb/ucan.c — VERBATIM,
+# koi source adaptation nahi lagi (tree ka 4.14 can-dev API is vendor
+# tree me pehle se naye-style ka hai: can_get_echo_skb/can_change_mtu/
+# can_priv naye fields sab maujood).
+# Tree changes sirf: (1) naya file drivers/net/can/usb/ucan.c (= v4.19
+# file, MD5 neeche), (2) Kconfig entry, (3) Makefile line.
+# Build ke baad .mod.c CRC fix alag se hua (fix_ucan_crc.py) — wo
+# source patch NAHI hai, shipped can-dev.ko se CRC milan hai.
+#
+# --- drivers/net/can/usb/Makefile ---
+# +obj-$(CONFIG_CAN_UCAN)		+= ucan.o
+#
+# --- drivers/net/can/usb/Kconfig (CAN_MCBA_USB ke baad, endmenu se pehle) ---
+# +config CAN_UCAN
+# +	tristate "Theobroma Systems UCAN interface"
+# +	depends on USB
+# +	---help---
+# +	  This driver supports the Theobroma Systems UCAN USB CAN
+# +	  interface (protocol version 3).
+# +
+# +	  To compile this driver as a module, choose M here: the
+# +	  module will be called ucan.
+#
+# ucan.c (v4.19 torvalds/linux raw) MD5: work/safe-add-phase3/ucan-v419.c dekho
+# Final ucan.ko MD5: ad6f2bc186f8d5b09b616cedc81b48dc (CRC-fix + strip + sign ke baad)

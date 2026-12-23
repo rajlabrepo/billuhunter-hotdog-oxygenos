@@ -1,0 +1,25 @@
+# Build 10 — Feature 9 (fix): Sound Control asal me ON karna (patch 12 ka sudhaar)
+# Patch 12 ne wcd934x.c me sound-control code #ifdef CONFIG_SOUND_CONTROL ke
+#   saath port kiya tha, lekin is tree me CONFIG_SOUND_CONTROL koi Kconfig
+#   symbol hai hi NAHI (poore tree me 'config SOUND_CONTROL' kahin nahi mila)
+#   aur out10/.config me bhi woh line nahi thi — matlab code compile-out ho
+#   jata, feature asal me band rehta (9a wali "hai par on nahi" galti).
+# Wajah: is tree me techpack/audio ki config Kconfig se nahi aati —
+#   techpack/audio/config/sm8150auto.conf + force-include hone wale
+#   sm8150autoconf.h se aati hai (CONFIG_SND_SOC_WCD934X bhi wahin se =y hai,
+#   out9b/.config me woh symbol hai hi nahi).
+# FIX (Mad ke file-local #define wale tareeke ke barabar, par saaf):
+#   dono files ke aakhir me joda gaya:
+#
+# --- a/techpack/audio/config/sm8150autoconf.h
+# +/* BilluHunter Build 10 (patch 14): Sound Control / Faux Sound (patch 12) ke liye */
+# +#define CONFIG_SOUND_CONTROL 1
+#
+# --- a/techpack/audio/config/sm8150auto.conf
+# +# BilluHunter Build 10 (patch 14): Sound Control / Faux Sound
+# +CONFIG_SOUND_CONTROL=y
+#
+# Note: ye badlav .config diff me NAHI dikhega (techpack conf hai); gate ke
+#   "sirf intended badlav" hisaab me ye BUILD10-REPORT me alag se darj hai.
+# Verify: build ke baad out10/techpack/audio/asoc/codecs/wcd934x/wcd934x.o me
+#   sound_control sysfs symbols (headphone_gain aadi) maujood hone chahiye.

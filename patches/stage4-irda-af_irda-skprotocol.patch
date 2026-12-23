@@ -1,0 +1,18 @@
+diff --git a/drivers/staging/irda/net/af_irda.c b/drivers/staging/irda/net/af_irda.c
+index cebe9878c..acfc77895 100644
+--- a/drivers/staging/irda/net/af_irda.c
++++ b/drivers/staging/irda/net/af_irda.c
+@@ -60,6 +60,13 @@
+ 
+ #include <net/irda/af_irda.h>
+ 
++/* Stage-4 backport fix: upstream v4.14 include/net/sock.h defines
++ * SK_PROTOCOL_MAX (U8_MAX); is vendor tree ke sock.h me wo define nahi hai
++ * aur is tree me iska ekmatra user yahi file hai — isiliye yahin restore. */
++#ifndef SK_PROTOCOL_MAX
++#define SK_PROTOCOL_MAX U8_MAX
++#endif
++
+ static int irda_create(struct net *net, struct socket *sock, int protocol, int kern);
+ 
+ static const struct proto_ops irda_stream_ops;

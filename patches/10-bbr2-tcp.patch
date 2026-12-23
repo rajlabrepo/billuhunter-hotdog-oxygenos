@@ -1,0 +1,45 @@
+# Build 10 — Feature 8: BBR2 TCP — *** ROKA GAYA (STOPPED, feature Build 10 me NAHI hai) ***
+#
+# Kya hua tha: pehle agent ne Dora (nem0-z) se net/ipv4/tcp_bbr2.c port kiya,
+# Kconfig me TCP_CONG_BBR2 + DEFAULT_BBR2 jode, default "bbr2" kiya. Trial
+# compile me tcp_bbr2.o FAIL hua — pehle 'tcp_dctcp.h' missing tha (woh fix
+# karke Dora se header laya gaya), uske baad 20 errors: tcp_bbr2.c ko woh
+# TCP-core extensions chahiye jo Dora ke TCP stack me hain par hamare me nahi:
+#   - struct rate_sample ke naye fields: lost, tx_in_flight, delivered_ce,
+#     is_ece, is_ack_delayed (+ prior_lost / prior_delivered_ce)
+#   - struct tcp_sock ke naye fields: tp->lost, tp->delivered_ce,
+#     tp->tcp_clock_cache, tp->fast_ack_mode
+#   - ICSK_ACK_NOW flag (inet_connection_sock.h) + tcp_input.c me uski handling
+#   - TCP_SKB_CB tx me delivered_ce:20 + in_flight:20 + lost ke liye jagah
+#
+# KYUN ROKA (continuation agent ka faisla, gates ki wajah se):
+# Hamare tcp_skb_cb tx union pure 24/24 bytes bhara hai (in_flight:30 BYTES
+# wala CAF variant + u64 first_tx_mstamp/delivered_mstamp). Naye fields ki
+# jagah sirf ek tareeke se banti hai: Dora wala poora "stamp32" rework —
+# dono u64 mstamp ko u32 karna, tcp_stamp32_us_delta, tcp_input.c /
+# tcp_output.c / tcp_rate.c me darjanon hunks, poora TCP core badlav.
+#   (1) Itna bada core badlav is round me verify hi nahi ho sakta (phone
+#       test is round me mana hai) — "safest build" wale niyam ke khilaf.
+#   (2) struct tcp_sock / tcp_skb_cb / rate_sample badalne se exported TCP
+#       symbols ke CRC badalne ka asal risk hai — CRC gate (v3.5 validity)
+#       fail ho sakta tha, aur woh gate is build ka sabse sakht niyam hai.
+#   (3) Dusra rasta — tcp_bbr2.c ko hamare purane rate_sample par ghata kar
+#       chalana (tx_in_flight ki jagah prior_in_flight, delivered_ce/is_ece
+#       hata kar) — BBR2 ke asal naap hi badal deta; "hai par asal nahi"
+#       wala feature user ke niyam ke khilaf hai.
+# Isliye BBR2 ko is build se roka gaya, baaki 11 features ke saath build aage
+# badha. BBR v1 pehle ki tarah compiled-in hai aur TCP default bhi bbr hi
+# hai (Build 9b wali haalat, koi regression nahi).
+#
+# BBR2 kab mumkin hoga: alag round me, jab (a) stamp32+rate_sample rework
+# akela ek build me aaye, (b) uske CRC asar ko pehle naapa jaye, aur
+# (c) test-boot par TCP ki asal jaanch ho sake. BUILD10-REPORT me bhi darj.
+#
+# REVERT record (sab wapas 9b state par):
+#   - net/ipv4/Kconfig: TCP_CONG_BBR2 (dono block), DEFAULT_BBR2 choice entry,
+#     'default "bbr2" if DEFAULT_BBR2' line — sab hataye (BBR2 refs = 0)
+#   - net/ipv4/Makefile: obj-$(CONFIG_TCP_CONG_BBR2) += tcp_bbr2.o line hatayi
+#   - net/ipv4/tcp_bbr2.c aur net/ipv4/tcp_dctcp.h (completion-fix me laya
+#     gaya tha) — dono files delete
+#   - out10/.config: TCP_CONG_BBR2/DEFAULT_BBR2 off, CONFIG_DEFAULT_BBR=y,
+#     CONFIG_DEFAULT_TCP_CONG="bbr" (patch 15 config record me verify)

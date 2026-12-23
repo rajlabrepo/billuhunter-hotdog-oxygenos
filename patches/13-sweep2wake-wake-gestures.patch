@@ -1,0 +1,104 @@
+# Build 10 — Feature 10: Sweep2Wake/Sweep2Sleep (ElementalX / flar2 wake_gestures port)
+# Source: flar2 ElementalX OP7 — drivers/input/touchscreen/wake_gestures.c (OP7/OP7T
+#   variant, androidboot.project_name se model pehchan) + include/linux/wake_gestures.h
+#   (b10-src/ex/ me rakhi pristine copy se liya gaya).
+# DEFAULTS: S2W_DEFAULT=0, S2S_DEFAULT=0, DT2W_DEFAULT=0 — saare gesture switches
+#   band rahenge jab tak user /sys/android_touch se on na kare. Panel ka native
+#   DT2W (oplus touchpanel) alag hai, chhua nahi gaya.
+# INTEGRATION: drivers/input/touchscreen/{wake_gestures.c, Kconfig (config
+#   WAKE_GESTURES), Makefile (obj-$(CONFIG_WAKE_GESTURES) += wake_gestures.o)},
+#   include/linux/wake_gestures.h (jyon ka tyon). Config: CONFIG_WAKE_GESTURES=y
+#   (patch 15 config record).
+# HAND-ADAPTATION / GLUE (neeche diff me dikh raha hai — sirf yehi badlav pristine
+#   EX file se alag hai):
+#   - scr_suspended(): EX tree me ye flar2 ke touchscreen driver se aata tha;
+#     hamare tree me maujood nahi tha. Hamare oplus touchpanel wala hi tareeka
+#     (msm_drm notifier, MSM_DRM_EVENT_BLANK / MSM_DRM_BLANK_POWERDOWN) yahin
+#     glue ke roop me lagaya, init me msm_drm_register_client() call ke saath.
+#   - set_vibrate(): is tree me koi exported haptics/vibrator API nahi hai
+#     (qti-haptics kuch export nahi karta) — isliye jaan-boojh stub hai:
+#     gesture par vibrate-feedback NAHI hoga. Gesture detection + power-key
+#     wake/sleep ka asal kaam pura hai. Ye kami BUILD10-REPORT me bhi darj hai.
+#
+--- a/drivers/input/touchscreen/wake_gestures.c
++++ b/drivers/input/touchscreen/wake_gestures.c
+@@ -27,6 +27,8 @@
+ #include <linux/init.h>
+ #include <linux/err.h>
+ #include <linux/wake_gestures.h>
++#include <linux/fb.h>
++#include <linux/msm_drm_notify.h>
+ #include <linux/slab.h>
+ #include <linux/workqueue.h>
+ #include <linux/input.h>
+@@ -797,6 +799,55 @@
+ static struct kobject *android_touch_kobj;
+ 
+ /*
++ * BilluHunter Build 10 hand-adaptation (patch 13) — GLUE:
++ * flar2 ke ElementalX tree me scr_suspended() aur set_vibrate() uske
++ * touchscreen driver se aate the; hamare tree me woh helpers hain hi
++ * nahi. Isliye:
++ *  - scr_suspended(): panel ki haalat hamare oplus touchpanel driver
++ *    wala hi tareeka — msm_drm notifier (MSM_DRM_EVENT_BLANK,
++ *    MSM_DRM_BLANK_POWERDOWN = screen band) — yahin track ki hai.
++ *  - set_vibrate(): is tree me koi exported haptics/vibrator API nahi
++ *    hai (qti-haptics kuch export nahi karta), isliye ye stub hai —
++ *    gesture par vibrate-feedback nahi hoga; gesture detection aur
++ *    power-key wake/sleep ka asal kaam pura hai. BUILD10-REPORT me
++ *    ye kami saaf darj hai, chhupayi nahi gayi.
++ */
++static bool wg_screen_suspended;
++
++static int wg_fb_notifier_callback(struct notifier_block *self,
++				   unsigned long event, void *data)
++{
++	struct fb_event *evdata = data;
++	int *blank;
++
++	if (event != MSM_DRM_EVENT_BLANK)
++		return 0;
++	if (!evdata || !evdata->data)
++		return 0;
++	blank = evdata->data;
++	if (*blank == MSM_DRM_BLANK_POWERDOWN)
++		wg_screen_suspended = true;
++	else if (*blank == MSM_DRM_BLANK_UNBLANK)
++		wg_screen_suspended = false;
++	return 0;
++}
++
++static struct notifier_block wg_fb_notif = {
++	.notifier_call = wg_fb_notifier_callback,
++};
++
++bool scr_suspended(void)
++{
++	return wg_screen_suspended;
++}
++
++void set_vibrate(void)
++{
++	/* Upar note dekho: koi exported vibrator API nahi — jaan-boojh
++	 * kar stub, BUILD10-REPORT me darj. */
++}
++
++/*
+  * INIT / EXIT stuff below here
+  */
+ 
+@@ -806,6 +857,9 @@
+ 
+ 	pr_info("start wake gestures\n");
+ 
++	/* BilluHunter glue (patch 13): screen-state notifier */
++	msm_drm_register_client(&wg_fb_notif);
++
+ 	wake_dev = input_allocate_device();
+ 	if (!wake_dev) {
+ 		pr_err("Failed to allocate wake_dev\n");
+#
+# --- drivers/input/touchscreen/Kconfig (joda gaya block) ---
+# +config WAKE_GESTURES / bool "Wake Gestures (Sweep2Wake/Sweep2Sleep, flar2)" / depends on INPUT / default n (+ help text)
+# --- drivers/input/touchscreen/Makefile (jodi gayi line) ---
+# +obj-$(CONFIG_WAKE_GESTURES) += wake_gestures.o

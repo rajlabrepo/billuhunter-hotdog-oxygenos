@@ -1,0 +1,11 @@
+--- a/drivers/media/dvb-frontends/drx39xyj/drxj.c
++++ b/drivers/media/dvb-frontends/drx39xyj/drxj.c
+@@ -11074,7 +11074,7 @@
+ 		}
+ 	}
+ 
+-	if ((*mode == DRX_POWER_UP)) {
++	if (*mode == DRX_POWER_UP) {
+ 		/* Restore analog & pin configuration */
+ 
+ 		/* Initialize default AFE configuration for VSB */

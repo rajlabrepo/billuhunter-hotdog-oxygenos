@@ -1,0 +1,10 @@
+--- a/drivers/hid/hid-trace.c	2026-12-08 08:26:08.125666018 +0000
++++ b/drivers/hid/hid-trace.c	2026-12-08 08:27:46.424756030 +0000
+@@ -15,3 +15,7 @@
+ /* Instantiate tracepoints */
+ #define CREATE_TRACE_POINTS
+ #include "hid-trace.h"
++
++EXPORT_TRACEPOINT_SYMBOL_GPL(qvr_recv_sensor);
++
++MODULE_LICENSE("GPL v2");

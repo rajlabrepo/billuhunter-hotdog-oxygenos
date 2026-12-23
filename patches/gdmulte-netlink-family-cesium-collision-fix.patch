@@ -1,0 +1,22 @@
+--- a/drivers/staging/gdm724x/gdm_lte.c
++++ b/drivers/staging/gdm724x/gdm_lte.c
+@@ -36,8 +36,18 @@
+ 
+ /*
+  * Netlink protocol number
++ *
++ * BILLUHUNTER BUILD-11 FIX: upstream uses family 30, but on this
++ * platform family 30 is already owned by the qcacld WLAN driver's
++ * cesium netlink service (WLAN_NLINK_CESIUM 30, wlan_hdd_main.c),
++ * whose kernel socket is created when wlan.ko loads. A second
++ * netlink_kernel_create(30) therefore always fails (-EADDRINUSE on
++ * portid 0), gdm_lte_event_init() returns -1 and module init dies
++ * with "event init failed" (-EPERM) even though every symbol
++ * resolves. Family 29 is unassigned in uapi and has no in-tree
++ * creator or live socket on this kernel; use it instead.
+  */
+-#define NETLINK_LTE 30
++#define NETLINK_LTE 29
+ 
+ /*
+  * Default MTU Size

@@ -1,0 +1,10 @@
+--- a/drivers/media/dvb-frontends/dib7000p.c
++++ b/drivers/media/dvb-frontends/dib7000p.c
+@@ -1871,7 +1871,6 @@
+ 		break;
+ 	}
+ 
+-	interleaving = interleaving;
+ 
+ 	denom = bits_per_symbol * rate_num * fft_div * 384;
+ 

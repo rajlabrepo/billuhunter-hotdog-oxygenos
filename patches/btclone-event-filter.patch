@@ -1,0 +1,59 @@
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -183,6 +183,16 @@
+ 	 * during the hdev->setup vendor callback.
+ 	 */
+ 	HCI_QUIRK_NON_PERSISTENT_DIAG,
++
++	/* When this quirk is set, the HCI Set Event Filter command
++	 * is not sent during setup. Some controllers advertise support
++	 * for this command, but then actually reject it with an error,
++	 * which would abort the whole initialization.
++	 *
++	 * This quirk can be set before hci_register_dev is called or
++	 * during the hdev->setup vendor callback.
++	 */
++	HCI_QUIRK_BROKEN_EVENT_FILTER,
+ };
+ 
+ /* HCI device flags */
+--- a/net/bluetooth/hci_core.c
++++ b/net/bluetooth/hci_core.c
+@@ -298,8 +298,10 @@
+ 	hci_req_add(req, HCI_OP_READ_CURRENT_IAC_LAP, 0, NULL);
+ 
+ 	/* Clear Event Filters */
+-	flt_type = HCI_FLT_CLEAR_ALL;
+-	hci_req_add(req, HCI_OP_SET_EVENT_FLT, 1, &flt_type);
++	if (!test_bit(HCI_QUIRK_BROKEN_EVENT_FILTER, &req->hdev->quirks)) {
++		flt_type = HCI_FLT_CLEAR_ALL;
++		hci_req_add(req, HCI_OP_SET_EVENT_FLT, 1, &flt_type);
++	}
+ 
+ 	/* Connection accept timeout ~20 secs */
+ 	param = cpu_to_le16(0x7d00);
+--- a/drivers/bluetooth/btusb.c
++++ b/drivers/bluetooth/btusb.c
+@@ -1560,7 +1560,8 @@
+ 
+ 	/* Detect controllers which aren't real CSR ones. */
+ 	if (le16_to_cpu(rp->manufacturer) != 10 ||
+-	    le16_to_cpu(rp->lmp_subver) == 0x0c5c) {
++	    le16_to_cpu(rp->lmp_subver) == 0x0c5c ||
++	    le16_to_cpu(rp->lmp_subver) == 0x22bb) {
+ 		/* Clear the reset quirk since this is not an actual
+ 		 * early Bluetooth 1.1 device from CSR.
+ 		 */
+@@ -1570,6 +1571,12 @@
+ 		 * stored link key handling and so just disable it.
+ 		 */
+ 		set_bit(HCI_QUIRK_BROKEN_STORED_LINK_KEY, &hdev->quirks);
++
++		/* These fake CSR controllers also reject the
++		 * Set Event Filter command during setup and so
++		 * just disable it as well.
++		 */
++		set_bit(HCI_QUIRK_BROKEN_EVENT_FILTER, &hdev->quirks);
+ 	}
+ 
+ 	kfree_skb(skb);

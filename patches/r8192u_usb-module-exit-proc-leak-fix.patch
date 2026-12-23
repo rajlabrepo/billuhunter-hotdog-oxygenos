@@ -1,0 +1,38 @@
+r8192u_usb: call ieee80211 exits from module_exit (proc/crypto leak fix)
+
+Root cause (proven live, BUILD-11 test-boot #5, 2026-12-08):
+rtl8192_usb_module_init() registers /proc/net/ieee80211 via
+ieee80211_debug_init() plus the ieee80211 crypto ops, but
+rtl8192_usb_module_exit() only calls usb_deregister() — none of the
+matching exit functions are ever called. The /proc/net/ieee80211
+directory therefore leaks on unload, and every subsequent load in the
+same boot fails: proc_mkdir() warns "proc_dir_entry 'net/ieee80211'
+already registered" (fs/proc/generic.c proc_register) and returns
+NULL, ieee80211_debug_init() returns -EIO, insmod fails with EIO.
+Observed in Pass-2 G-sweep (757/758, single FAIL r8192u_usb) and
+reproduced standalone; first load after a fresh boot works.
+
+Fix: call the already-existing, already-declared exit functions in
+reverse init order from rtl8192_usb_module_exit(), and also remove
+the module-level /proc/net/rtl819xU directory created by
+rtl8192_proc_module_init() (same leak class, non-fatal).
+
+--- a/drivers/staging/rtl8192u/r8192U_core.c
++++ b/drivers/staging/rtl8192u/r8192U_core.c
+@@ -5095,7 +5095,17 @@
+ static void __exit rtl8192_usb_module_exit(void)
+ {
+ 	usb_deregister(&rtl8192_usb_driver);
++
++	ieee80211_crypto_wep_exit();
++	ieee80211_crypto_ccmp_exit();
++	ieee80211_crypto_tkip_exit();
++	ieee80211_crypto_deinit();
++#ifdef CONFIG_IEEE80211_DEBUG
++	ieee80211_debug_exit();
++#endif
++	if (rtl8192_proc)
++		remove_proc_entry(RTL819xU_MODULE_NAME, init_net.proc_net);
+ 
+ 	RT_TRACE(COMP_DOWN, "Exiting");
+ }

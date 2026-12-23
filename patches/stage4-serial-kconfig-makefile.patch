@@ -1,0 +1,47 @@
+diff --git a/drivers/usb/serial/Kconfig b/drivers/usb/serial/Kconfig
+index 72d5de424..677b3ab78 100644
+--- a/drivers/usb/serial/Kconfig
++++ b/drivers/usb/serial/Kconfig
+@@ -111,6 +111,29 @@ config USB_SERIAL_CH341
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called ch341.
+ 
++config USB_SERIAL_CH343
++	tristate "USB Winchiphead CH343/CH9102 Serial Driver (WCH vendor)"
++	help
++	  Say Y here if you want to use a Winchiphead (WCH) CH342, CH343,
++	  CH344, CH346, CH347, CH339 or CH9101/CH9102/CH9103/CH9104/
++	  CH9105/CH9111/CH9114/CH9143 USB to serial adapter. These chips
++	  are CDC-ACM class devices and also work with the generic
++	  CDC-ACM driver (as ttyACM ports); this is WCH's official
++	  vendor driver (ch343ser_linux) and provides the vendor
++	  features (GPIO, vendor ioctls) as ttyCH343USB ports.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called ch343.
++
++config USB_SERIAL_XR
++	tristate "USB MaxLinear/Exar XR21V141x Serial Driver"
++	help
++	  Say Y here if you want to use a MaxLinear/Exar XR21V1410,
++	  XR21V1412 or XR21V1414 USB to serial adapter.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called xr_serial.
++
+ config USB_SERIAL_WHITEHEAT
+ 	tristate "USB ConnectTech WhiteHEAT Serial Driver"
+ 	select USB_EZUSB_FX2
+diff --git a/drivers/usb/serial/Makefile b/drivers/usb/serial/Makefile
+index 2d491e434..fd2a52073 100644
+--- a/drivers/usb/serial/Makefile
++++ b/drivers/usb/serial/Makefile
+@@ -15,6 +15,8 @@ obj-$(CONFIG_USB_SERIAL_AIRCABLE)		+= aircable.o
+ obj-$(CONFIG_USB_SERIAL_ARK3116)		+= ark3116.o
+ obj-$(CONFIG_USB_SERIAL_BELKIN)			+= belkin_sa.o
+ obj-$(CONFIG_USB_SERIAL_CH341)			+= ch341.o
++obj-$(CONFIG_USB_SERIAL_CH343)			+= ch343.o
++obj-$(CONFIG_USB_SERIAL_XR)			+= xr_serial.o
+ obj-$(CONFIG_USB_SERIAL_CP210X)			+= cp210x.o
+ obj-$(CONFIG_USB_SERIAL_CYBERJACK)		+= cyberjack.o
+ obj-$(CONFIG_USB_SERIAL_CYPRESS_M8)		+= cypress_m8.o

@@ -1,0 +1,213 @@
+# Build 10 — Feature 9: Sound Control / Faux Sound (Mad kernel se port)
+# Source: github.com/mady51/op7series_new (A11-stable) —
+#   techpack/audio/asoc/codecs/wcd934x/wcd934x.c ke andar integrated tha
+#   (#define CONFIG_SOUND_CONTROL ke saath). Wahan se sirf sound-control
+#   wale hisse liye gaye: globals, RX mux hook, RX1/RX2 kcontrols par
+#   #ifndef guard, headphone/mic/earpiece gain sysfs block
+#   (/sys/kernel/sound_control/{headphone_gain,mic_gain,earpiece_gain}),
+#   codec probe me codec-ptr, platform probe me kobject creation.
+#   Mad ki baaki wcd934x tabdeeliyan NAHI li gayin.
+# Hamare port me ye asal CONFIG_SOUND_CONTROL Kconfig symbol se gated
+# hai (Mad ke file-local #define ki jagah).
+# Config: CONFIG_SOUND_CONTROL=y (patch 15 defconfig record).
+#
+--- a/techpack/audio/asoc/codecs/wcd934x/wcd934x.c
++++ b/techpack/audio/asoc/codecs/wcd934x/wcd934x.c
+@@ -171,6 +171,12 @@
+ 	POWER_RESUME,
+ };
+ 
++#ifdef CONFIG_SOUND_CONTROL
++static struct snd_soc_codec *sound_control_codec_ptr;
++static int custom_hp_left = 0;
++static int custom_hp_right = 0;
++#endif
++
+ static int dig_core_collapse_enable = 1;
+ module_param(dig_core_collapse_enable, int, 0664);
+ MODULE_PARM_DESC(dig_core_collapse_enable, "enable/disable power gating");
+@@ -1492,6 +1498,13 @@
+ 	snd_soc_dapm_mux_update_power(widget->dapm, kcontrol,
+ 				      rx_port_value, e, update);
+ 
++#ifdef CONFIG_SOUND_CONTROL
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX1_RX_VOL_MIX_CTL, custom_hp_left);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX2_RX_VOL_MIX_CTL, custom_hp_right);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX1_RX_VOL_CTL, custom_hp_left);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX2_RX_VOL_CTL, custom_hp_right);
++#endif
++
+ 	return 0;
+ err:
+ 	mutex_unlock(&tavil_p->codec_mutex);
+@@ -6428,10 +6441,12 @@
+ 
+ 	SOC_SINGLE_S8_TLV("RX0 Digital Volume", WCD934X_CDC_RX0_RX_VOL_CTL,
+ 		-84, 40, digital_gain), /* -84dB min - 40dB max */
++#ifndef CONFIG_SOUND_CONTROL
+ 	SOC_SINGLE_S8_TLV("RX1 Digital Volume", WCD934X_CDC_RX1_RX_VOL_CTL,
+ 		-84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX2 Digital Volume", WCD934X_CDC_RX2_RX_VOL_CTL,
+ 		-84, 40, digital_gain),
++#endif
+ 	SOC_SINGLE_S8_TLV("RX3 Digital Volume", WCD934X_CDC_RX3_RX_VOL_CTL,
+ 		-84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX4 Digital Volume", WCD934X_CDC_RX4_RX_VOL_CTL,
+@@ -6442,10 +6457,12 @@
+ 		-84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX0 Mix Digital Volume",
+ 		WCD934X_CDC_RX0_RX_VOL_MIX_CTL, -84, 40, digital_gain),
++#ifndef CONFIG_SOUND_CONTROL
+ 	SOC_SINGLE_S8_TLV("RX1 Mix Digital Volume",
+ 		WCD934X_CDC_RX1_RX_VOL_MIX_CTL, -84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX2 Mix Digital Volume",
+ 		WCD934X_CDC_RX2_RX_VOL_MIX_CTL, -84, 40, digital_gain),
++#endif
+ 	SOC_SINGLE_S8_TLV("RX3 Mix Digital Volume",
+ 		WCD934X_CDC_RX3_RX_VOL_MIX_CTL, -84, 40, digital_gain),
+ 	SOC_SINGLE_S8_TLV("RX4 Mix Digital Volume",
+@@ -10433,6 +10450,114 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_SOUND_CONTROL
++static ssize_t headphone_gain_show(struct kobject *kobj,
++		struct kobj_attribute *attr, char *buf)
++{
++	return snprintf(buf, PAGE_SIZE, "%d %d\n",
++		snd_soc_read(sound_control_codec_ptr, WCD934X_CDC_RX1_RX_VOL_CTL),
++		snd_soc_read(sound_control_codec_ptr, WCD934X_CDC_RX2_RX_VOL_CTL)
++	);
++}
++
++static ssize_t headphone_gain_store(struct kobject *kobj,
++		struct kobj_attribute *attr, const char *buf, size_t count)
++{
++
++	int input_l, input_r;
++
++	sscanf(buf, "%d %d", &input_l, &input_r);
++
++	if (input_l < -84 || input_l > 20)
++		input_l = 0;
++
++	if (input_r < -84 || input_r > 20)
++		input_r = 0;
++
++	custom_hp_left = input_l;
++	custom_hp_right = input_r;
++
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX1_RX_VOL_MIX_CTL, input_l);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX2_RX_VOL_MIX_CTL, input_r);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX1_RX_VOL_CTL, input_l);
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX2_RX_VOL_CTL, input_r);
++
++	return count;
++}
++
++static struct kobj_attribute headphone_gain_attribute =
++	__ATTR(headphone_gain, 0664,
++		headphone_gain_show,
++		headphone_gain_store);
++
++static ssize_t mic_gain_show(struct kobject *kobj,
++		struct kobj_attribute *attr, char *buf)
++{
++	return snprintf(buf, PAGE_SIZE, "%d\n",
++		snd_soc_read(sound_control_codec_ptr, WCD934X_CDC_TX7_TX_VOL_CTL));
++}
++
++static ssize_t mic_gain_store(struct kobject *kobj,
++		struct kobj_attribute *attr, const char *buf, size_t count)
++{
++	int input;
++
++	sscanf(buf, "%d", &input);
++
++	if (input < -10 || input > 20)
++		input = 0;
++
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_TX7_TX_VOL_CTL, input);
++
++	return count;
++}
++
++static struct kobj_attribute mic_gain_attribute =
++	__ATTR(mic_gain, 0664,
++		mic_gain_show,
++		mic_gain_store);
++
++static ssize_t earpiece_gain_show(struct kobject *kobj,
++		struct kobj_attribute *attr, char *buf)
++{
++	return snprintf(buf, PAGE_SIZE, "%d\n",
++		snd_soc_read(sound_control_codec_ptr, WCD934X_CDC_RX0_RX_VOL_CTL));
++}
++
++static ssize_t earpiece_gain_store(struct kobject *kobj,
++		struct kobj_attribute *attr, const char *buf, size_t count)
++{
++	int input;
++
++	sscanf(buf, "%d", &input);
++
++	if (input < -10 || input > 20)
++		input = 0;
++
++	snd_soc_write(sound_control_codec_ptr, WCD934X_CDC_RX0_RX_VOL_CTL, input);
++
++	return count;
++}
++
++static struct kobj_attribute earpiece_gain_attribute =
++	__ATTR(earpiece_gain, 0664,
++		earpiece_gain_show,
++		earpiece_gain_store);
++
++static struct attribute *sound_control_attrs[] = {
++		&headphone_gain_attribute.attr,
++		&mic_gain_attribute.attr,
++		&earpiece_gain_attribute.attr,
++		NULL,
++};
++
++static struct attribute_group sound_control_attr_group = {
++		.attrs = sound_control_attrs,
++};
++
++static struct kobject *sound_control_kobj;
++#endif
++
+ static int tavil_soc_codec_probe(struct snd_soc_codec *codec)
+ {
+ 	struct wcd9xxx *control;
+@@ -10442,6 +10567,10 @@
+ 	int i, ret;
+ 	void *ptr = NULL;
+ 
++#ifdef CONFIG_SOUND_CONTROL
++	sound_control_codec_ptr = codec;
++#endif
++
+ 	control = dev_get_drvdata(codec->dev->parent);
+ 
+ 	dev_info(codec->dev, "%s()\n", __func__);
+@@ -11405,6 +11534,18 @@
+ 				__func__);
+ 	}
+ 
++#ifdef CONFIG_SOUND_CONTROL
++	sound_control_kobj = kobject_create_and_add("sound_control", kernel_kobj);
++	if (sound_control_kobj == NULL) {
++		pr_warn("%s kobject create failed!\n", __func__);
++        }
++
++	ret = sysfs_create_group(sound_control_kobj, &sound_control_attr_group);
++        if (ret) {
++		pr_warn("%s sysfs file create failed!\n", __func__);
++	}
++#endif
++
+ 	return ret;
+ 
+ err_cdc_reg:

@@ -1,0 +1,20 @@
+# Power-efficient workqueues by default (Kirisakura / SkyDragon method).
+# Kirisakura_OP7Pro_A11 kirisakura_defconfig: CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+# SkyDragon SD_defconfig (oos11): CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+# DragonHeart dragonheart_defconfig: CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+# Our out3/.config: NOT set. Mechanism: kernel/workqueue.c
+# wq_power_efficient = IS_ENABLED(CONFIG_WQ_POWER_EFFICIENT_DEFAULT);
+# system_power_efficient_wq becomes the default for WQ_POWER_EFFICIENT queues.
+# AFTER APPLYING: verify `grep WQ_POWER_EFFICIENT <new out>/.config` shows =y
+# (our config assembly previously overrode the arch defconfig's =y).
+#
+--- a/arch/arm64/configs/vendor/sm8150-perf_defconfig
++++ b/arch/arm64/configs/vendor/sm8150-perf_defconfig
+@@ -5,6 +5,7 @@
+ CONFIG_HIGH_RES_TIMERS=y
+ CONFIG_IRQ_TIME_ACCOUNTING=y
+ CONFIG_SCHED_WALT=y
++CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+ CONFIG_TASKSTATS=y
+ CONFIG_TASK_XACCT=y
+ CONFIG_TASK_IO_ACCOUNTING=y

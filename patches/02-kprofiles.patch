@@ -1,0 +1,253 @@
+--- a/include/linux/kprofiles.h
++++ b/include/linux/kprofiles.h
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Copyright (C) 2021 Dakkshesh <dakkshesh5@gmail.com>.
++ */
++
++#ifndef _KPROFILES_H_
++#define _KPROFILES_H_
++
++#include <linux/types.h>
++
++#ifdef CONFIG_KPROFILES
++void kprofiles_set_mode_rollback(unsigned int level, unsigned int duration_ms);
++void kprofiles_set_mode(unsigned int level);
++unsigned int active_mode(void);
++#else
++static inline void kprofiles_set_mode_rollback(unsigned int level, unsigned int duration_ms)
++{
++}
++static inline void kprofiles_set_mode(unsigned int level)
++{
++}
++static inline unsigned int active_mode(void)
++{
++	return 0;
++}
++#endif
++
++#endif /* _KPROFILES_H_ */ 
+--- a/drivers/misc/kprofiles.c
++++ b/drivers/misc/kprofiles.c
+@@ -0,0 +1,138 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Copyright (C) 2021 Dakkshesh <dakkshesh5@gmail.com>.
++ */
++
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++#include <linux/kprofiles.h>
++#include <linux/delay.h>
++#ifdef CONFIG_AUTO_KPROFILES_MSM_DRM
++#include <linux/msm_drm_notify.h>
++#elif defined(CONFIG_AUTO_KPROFILES_FB)
++#include <linux/fb.h>
++#endif
++
++#if defined(CONFIG_AUTO_KPROFILES_MSM_DRM) || defined(CONFIG_AUTO_KPROFILES_FB)
++static bool screen_on = true;
++#endif
++static unsigned int mode = 2; /* PORT-ADAPT: DH default 1=battery; plan decision: default balanced (2) */
++#if defined(CONFIG_AUTO_KPROFILES_MSM_DRM) || defined(CONFIG_AUTO_KPROFILES_FB)
++static unsigned int set_mode;
++#endif
++static unsigned int rollback_mode;
++static bool auto_kprofiles = true;
++module_param(auto_kprofiles, bool, 0664);
++module_param(mode, uint, 0664);
++
++inline void kprofiles_set_mode_rollback(unsigned int level, unsigned int duration_ms)
++{
++	if (level && duration_ms && auto_kprofiles) {
++		rollback_mode = mode;
++		mode = level;
++		msleep(duration_ms);
++		mode = rollback_mode;
++	}
++
++}
++
++inline void kprofiles_set_mode(unsigned int level)
++{
++	if (level && auto_kprofiles)
++		mode = level;
++}
++
++#if defined(CONFIG_AUTO_KPROFILES_MSM_DRM) || defined(CONFIG_AUTO_KPROFILES_FB)
++static inline int common_notifier_callback(struct notifier_block *self,
++				unsigned long event, void *data)
++{
++#ifdef CONFIG_AUTO_KPROFILES_MSM_DRM
++	struct msm_drm_notifier *evdata = data;
++	int *blank;
++
++	if (event != MSM_DRM_EVENT_BLANK)
++		goto out;
++
++	if (!evdata || !evdata->data || evdata->id != MSM_DRM_PRIMARY_DISPLAY)
++		goto out;
++
++	blank = evdata->data;
++	switch (*blank) {
++	case MSM_DRM_BLANK_POWERDOWN:
++		if (!screen_on)
++			break;
++		screen_on = false;
++		break;
++	case MSM_DRM_BLANK_UNBLANK:
++		if (screen_on)
++			break;
++		screen_on = true;
++		break;
++	}
++
++#elif defined(CONFIG_AUTO_KPROFILES_FB)
++	struct fb_event *evdata = data;
++	int *blank;
++
++	if (event != FB_EVENT_BLANK)
++		goto out;
++
++	blank = evdata->data;
++	switch (*blank) {
++	case FB_BLANK_POWERDOWN:
++		if (!screen_on)
++			break;
++		screen_on = false;
++		break;
++	case FB_BLANK_UNBLANK:
++		if (screen_on)
++			break;
++		screen_on = true;
++		break;
++	}
++#endif
++
++	if (!screen_on && auto_kprofiles) {
++		set_mode = mode;
++		kprofiles_set_mode(1);
++	}
++	else if(screen_on && auto_kprofiles) {
++		kprofiles_set_mode(set_mode);
++	}
++
++out:
++	return NOTIFY_OK;
++}
++#endif
++
++inline unsigned int active_mode(void)
++{
++  if (mode < 4)
++    return mode;
++  
++  pr_info("Invalid value passed, falling back to level 0\n");
++  return 0;
++}
++
++#if defined(CONFIG_AUTO_KPROFILES_MSM_DRM) || defined(CONFIG_AUTO_KPROFILES_FB)
++static struct notifier_block common_notifier_block = {
++	.notifier_call = common_notifier_callback,
++};
++#endif
++
++static int  __init kprofiles_init(void)
++{
++	set_mode = mode;
++#ifdef CONFIG_AUTO_KPROFILES_MSM_DRM
++	msm_drm_register_client(&common_notifier_block);
++#elif defined(CONFIG_AUTO_KPROFILES_FB)
++	fb_register_client(&common_notifier_block);
++#endif
++	return 0;
++}
++
++late_initcall(kprofiles_init);
++MODULE_LICENSE("GPL");
++MODULE_AUTHOR("Dakkshesh");
++MODULE_DESCRIPTION("KernelSpace Profiles");
++MODULE_VERSION("3.0.0");
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -84,6 +84,35 @@
+ 	  TC can be used for other purposes, such as PWM generation and
+ 	  interval timing.
+ 
++config KPROFILES
++	bool "A kernel space profile changing driver"
++	help
++	  This driver creates a sysfs toggle that can be Enabled/Disabled via userspace,
++	  It provies 4 modes:
++	  (0, 1, 2, 3) which are (Disabled, Battery, Balanced, Performance) respectively
++
++	  The former can be used to disable/enable or tune kernel features
++	  according to a profile mode
++
++	  If in doubt, say N.
++
++config AUTO_KPROFILES_MSM_DRM
++	bool "Enable auto kprofiles for msm drm notifier"
++	depends on KPROFILES && DRM_MSM
++	default n
++	help
++	  Select this to enable automatic kprofiles switching via msm_drm_notifier API,
++	  When this option is enabled kprofiles will automatically switch to
++	  battery mode when device screen turns off and switch back
++	  to the previously used profile when screen turns on.
++
++config AUTO_KPROFILES_FB
++	bool "Enable auto kprofiles for fb notifier"
++	depends on KPROFILES && !AUTO_KPROFILES_MSM_DRM
++	default n
++	help
++	  Select this to enable auto kprofiles via fb notifier.
++
+ config DUMMY_IRQ
+ 	tristate "Dummy IRQ handler"
+ 	default n
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -11,6 +11,7 @@
+ obj-$(CONFIG_ATMEL_SSC)		+= atmel-ssc.o
+ obj-$(CONFIG_ATMEL_TCLIB)	+= atmel_tclib.o
+ obj-$(CONFIG_DUMMY_IRQ)		+= dummy-irq.o
++obj-$(CONFIG_KPROFILES)		+= kprofiles.o
+ obj-$(CONFIG_ICS932S401)	+= ics932s401.o
+ obj-$(CONFIG_LKDTM)		+= lkdtm.o
+ obj-$(CONFIG_TIFM_CORE)       	+= tifm_core.o
+--- a/drivers/cpufreq/cpufreq_performance.c
++++ b/drivers/cpufreq/cpufreq_performance.c
+@@ -15,11 +15,20 @@
+ #include <linux/cpufreq.h>
+ #include <linux/init.h>
+ #include <linux/module.h>
++#include <linux/kprofiles.h>
+ 
+ static void cpufreq_gov_performance_limits(struct cpufreq_policy *policy)
+ {
+-	pr_debug("setting to %u kHz\n", policy->max);
+-	__cpufreq_driver_target(policy, policy->max, CPUFREQ_RELATION_H);
++	if (active_mode() == 2 || active_mode() == 3 ||
++	    active_mode() == 0) {
++		pr_debug("setting to %u kHz\n", policy->max);
++		__cpufreq_driver_target(policy, policy->max,
++					CPUFREQ_RELATION_H);
++	} else {
++		pr_debug("setting to %u kHz\n", policy->min);
++		__cpufreq_driver_target(policy, policy->min,
++					CPUFREQ_RELATION_H);
++	}
+ }
+ 
+ static struct cpufreq_governor cpufreq_gov_performance = {
+--- a/arch/arm64/configs/vendor/sm8150-perf_defconfig
++++ b/arch/arm64/configs/vendor/sm8150-perf_defconfig
+@@ -781,3 +782,5 @@
+ CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+ CONFIG_KSU_SUSFS_SUS_MAP=y
+ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
++CONFIG_KPROFILES=y
++CONFIG_AUTO_KPROFILES_MSM_DRM=y
