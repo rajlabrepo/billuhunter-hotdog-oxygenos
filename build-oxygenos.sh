@@ -936,6 +936,21 @@ else
       || die "pinned kernel commit $KERNEL_COMMIT checkout failed (dirty tree?)"
   fi
 fi
+# OxygenOS OSS tree: vendor/oplus code is absent, leaving broken
+# symlinks (e.g. block/oplus_foreground_io_opt -> vendor tree).
+# Kconfig sources block/oplus_foreground_io_opt/Kconfig, so config
+# fails outright. Replace that broken symlink with a stub dir whose
+# Kconfig defines the symbol (default n) and an empty Makefile;
+# the OPLUS FG IO opt feature itself is absent - gap noted.
+if [ -L "$KSRC/block/oplus_foreground_io_opt" ] \
+   && [ ! -e "$KSRC/block/oplus_foreground_io_opt/Kconfig" ]; then
+  rm "$KSRC/block/oplus_foreground_io_opt"
+  mkdir -p "$KSRC/block/oplus_foreground_io_opt"
+  printf 'config OPLUS_FG_IO_OPT\n\tbool "OPLUS foreground IO opt (vendor code absent in OSS tree)"\n\tdefault n\n' \
+    > "$KSRC/block/oplus_foreground_io_opt/Kconfig"
+  : > "$KSRC/block/oplus_foreground_io_opt/Makefile"
+  echo "stubbed broken vendor symlink: block/oplus_foreground_io_opt (feature absent, gap noted)"
+fi
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
