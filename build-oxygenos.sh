@@ -1435,6 +1435,39 @@ echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
 
 # -------------------------------------------------------------- kernel build
 stage "6 - Kernel + in-tree modules build"
+# Re-stub vendor dirs referenced by Makefiles (some stubs created in
+# stage 1 do not survive later stages): empty Makefile if missing.
+for d in mm/oplus_healthinfo fs/proc/oplus_healthinfo mm/multi_kswapd mm/task_mem; do
+  if [ ! -f "$KSRC/$d/Makefile" ]; then
+    [ -L "$KSRC/$d" ] && rm "$KSRC/$d"
+    mkdir -p "$KSRC/$d"
+    printf '# stub: vendor code absent in OSS tree\n' > "$KSRC/$d/Makefile"
+    echo "stubbed missing Makefile dir (stage6): $d"
+  fi
+done
+python3 - "$KSRC" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    if 'Makefile' not in fn:
+        continue
+    try:
+        text = open(os.path.join(dp, 'Makefile'), errors='replace').read()
+    except OSError:
+        continue
+    for m in re.finditer(r'obj-[^\s]+\s*\+=\s*([A-Za-z0-9_.\-/]+)/', text):
+        target = os.path.join(dp, m.group(1))
+        if not os.path.isfile(os.path.join(target, 'Makefile')):
+            if os.path.islink(target):
+                os.unlink(target)
+            os.makedirs(target, exist_ok=True)
+            open(os.path.join(target, 'Makefile'), 'w').write('# stub\n')
+            print('stubbed missing Makefile dir (stage6 scan):',
+                  os.path.relpath(target, root))
+PYEOF
 # Checkpoint: skip the ~35-40 min recompile when nothing that feeds it
 # changed. Stage 5 regenerates .config every run (new mtime), so kbuild
 # rebuilds almost everything even for an identical config. The stamp
