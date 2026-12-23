@@ -1111,6 +1111,15 @@ for p in \
   ; do
   if [ "$p" = "03-boeffla-wakelock-blocker-upstream.patch" ]; then
     apply_boeffla
+  elif [ "$p" = "04-schedutil-iowait-boost-default.patch" ] \
+       && ! grep -q "iowait_boost_enable" "$KSRC/kernel/sched/cpufreq_schedutil.c"; then
+    # OxygenOS H.40 schedutil has no iowait_boost_enable tunable:
+    # sugov_set_iowait_boost() is called unconditionally, i.e. iowait
+    # boost is already always on - stronger than the patch default.
+    grep -q "sugov_set_iowait_boost(sg_cpu, time, flags)" \
+      "$KSRC/kernel/sched/cpufreq_schedutil.c" \
+      || die "04-schedutil: iowait boost call not found in OOS schedutil"
+    echo "  already present in OOS (iowait boost always on, no tunable): $p"
   elif [ "$p" = "16-bbr2-experiment.patch" ]; then
     apply_patch "$SCRIPT_DIR/patches/$p" "net/ipv4/Kconfig" "config TCP_CONG_BBR2"
   elif [ "$p" = "btclone-event-filter.patch" ]; then
