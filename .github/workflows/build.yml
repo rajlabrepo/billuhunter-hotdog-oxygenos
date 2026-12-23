@@ -56,16 +56,44 @@ jobs:
           path: ~/nethunter-oxygenos-build/toolchain
           key: toolchain-clang18-gcc13-v1
 
+      # Verified F.22 stock boot base, stored xz-compressed in this
+      # repo's draft release boot-base-f22 (storage only). Hashes are
+      # pinned here; any mismatch fails the job before the build.
+      - name: Fetch verified F.22 boot base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset_id=$(curl -fsSL --connect-timeout 30 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | python3 -c '
+          import json, sys
+          for rel in json.load(sys.stdin):
+              if rel.get("tag_name") == "boot-base-f22":
+                  for a in rel.get("assets", []):
+                      if a.get("name") == "boot-f22.img.xz":
+                          print(a["id"]); raise SystemExit
+          raise SystemExit(1)
+          ')
+          curl -fL --retry 3 --connect-timeout 30 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            -o boot-f22.img.xz \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+          echo "86bc59cd3fa159378b2fbd042bdabaaef61cb476a8df5f48d61f1d592753d219  boot-f22.img.xz" | sha256sum -c -
+          xz -dc boot-f22.img.xz > "$HOME/boot-f22.img"
+          echo "cfd2da27e06c5074ec7d50688b8a042ab22664f6ece23e97c514d897860f391a  $HOME/boot-f22.img" | sha256sum -c -
+          ls -l "$HOME/boot-f22.img"
+
       - name: Build kernel (auto-build script)
         env:
-          # BOOT_BASE intentionally unset: OOS F.22 stock boot-base not supplied yet.
-          # H.40 commit pinned in script (not exact F.22 source); BOOT_BASE unset = safety stop.
-          # Lets build-oxygenos.sh download the pinned toolchain bundle from
-          # this repo's draft release via the API (drafts are not
-          # public). Read-only contents permission above is enough.
+          BOOT_BASE: /home/runner/boot-f22.img
           GH_TOKEN: ${{ github.token }}
           CCACHE_COMPRESS: "1"
         run: |
+          set -o pipefail
           export CCACHE_DIR="$HOME/nethunter-oxygenos-build/ccache"
           mkdir -p "$CCACHE_DIR"
           ccache -M 6G
