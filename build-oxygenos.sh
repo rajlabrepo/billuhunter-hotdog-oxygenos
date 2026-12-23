@@ -636,6 +636,18 @@ new = ('\t\t\tpr_debug("active wakeup source: %s\\n", ws->name);\n'
        '\t\t\tif (!check_for_block(ws))\t// AP: check if wakelock is on wakelock blocker list\n'
        '#endif\n'
        '\t\t\t\tactive = 1;')
+if old not in s:
+    # OxygenOS H.40 wakeup.c wraps the pr_debug in an OPLUS #ifdef, so
+    # an #endif line sits between pr_debug and active = 1;
+    old = ('\t\t\tpr_debug("active wakeup source: %s\\n", ws->name);\n'
+           '\t\t\t#endif /* OPLUS_FEATURE_POWERINFO_STANDBY_DEBUG */\n'
+           '\t\t\tactive = 1;')
+    new = ('\t\t\tpr_debug("active wakeup source: %s\\n", ws->name);\n'
+           '\t\t\t#endif /* OPLUS_FEATURE_POWERINFO_STANDBY_DEBUG */\n'
+           '#ifdef CONFIG_BOEFFLA_WL_BLOCKER\n'
+           '\t\t\tif (!check_for_block(ws))\t// AP: check if wakelock is on wakelock blocker list\n'
+           '#endif\n'
+           '\t\t\t\tactive = 1;')
 assert old in s, "boeffla hunk-6 anchor not found in wakeup.c"
 open(f, 'w').write(s.replace(old, new, 1))
 print("boeffla hunk 6 hand-applied")
