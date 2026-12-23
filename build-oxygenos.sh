@@ -1020,6 +1020,39 @@ PYEOF
 python3 - "$KSRC" <<'PYEOF'
 import os, re, sys
 root = sys.argv[1]
+# Missing vendor headers referenced by #include <...>
+inc_re = re.compile(r'#\s*include\s*<((?:linux|soc|asm|uapi)/[^>]+)>')
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    for name in fn:
+        if not name.endswith(('.c', '.h')):
+            continue
+        try:
+            text = open(os.path.join(dp, name), errors='replace').read()
+        except OSError:
+            continue
+        for rel in inc_re.findall(text):
+            for base in ('include', 'arch/arm64/include'):
+                target = os.path.join(root, base, rel)
+                if os.path.exists(target):
+                    break
+            else:
+                target = os.path.join(root, 'include', rel)
+                parent = os.path.dirname(target)
+                parts = os.path.relpath(parent, root).split(os.sep)
+                cur = root
+                for part in parts:
+                    cur = os.path.join(cur, part)
+                    if os.path.islink(cur) and not os.path.exists(cur):
+                        os.unlink(cur)
+                        os.makedirs(cur)
+                os.makedirs(parent, exist_ok=True)
+                if os.path.islink(target):
+                    os.unlink(target)
+                open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
+                print('stubbed missing vendor header:', rel)
 for dp, dn, fn in os.walk(root):
     if '.git' in dp.split(os.sep):
         dn[:] = []
