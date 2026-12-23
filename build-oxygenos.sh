@@ -951,6 +951,38 @@ if [ -L "$KSRC/block/oplus_foreground_io_opt" ] \
   : > "$KSRC/block/oplus_foreground_io_opt/Makefile"
   echo "stubbed broken vendor symlink: block/oplus_foreground_io_opt (feature absent, gap noted)"
 fi
+# Generic: every Kconfig "source <path>" whose file is absent in the
+# OSS tree (vendor/oplus code not published) gets an empty stub so
+# defconfig can parse. Symbols from those files stay unset - gaps.
+python3 - "$KSRC" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+made = []
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        continue
+    for name in fn:
+        if not name.startswith('Kconfig'):
+            continue
+        p = os.path.join(dp, name)
+        try:
+            text = open(p, errors='replace').read()
+        except OSError:
+            continue
+        for m in re.finditer(r'^\s*source\s+"?([^\s"]+)"?', text, re.M):
+            rel = m.group(1)
+            if '$' in rel:
+                continue
+            target = os.path.join(root, rel)
+            if not os.path.exists(target):
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if os.path.islink(target):
+                    os.unlink(target)
+                open(target, 'w').write('# stub: vendor code absent in OSS tree\n')
+                made.append(rel)
+for rel in sorted(set(made)):
+    print('stubbed missing Kconfig source:', rel)
+PYEOF
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
