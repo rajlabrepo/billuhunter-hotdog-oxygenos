@@ -59,7 +59,7 @@ jobs:
       - name: Build kernel (auto-build script)
         env:
           # BOOT_BASE intentionally unset: OOS F.22 stock boot-base not supplied yet.
-          # OOS_KERNEL_COMMIT intentionally unset: script safety gate stops any run.
+          # H.40 commit pinned in script (not exact F.22 source); BOOT_BASE unset = safety stop.
           # Lets build-oxygenos.sh download the pinned toolchain bundle from
           # this repo's draft release via the API (drafts are not
           # public). Read-only contents permission above is enough.

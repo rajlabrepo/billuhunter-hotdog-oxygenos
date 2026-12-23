@@ -51,8 +51,12 @@ set -o pipefail
 # 1) Exact F.22 source commit must be pinned by Sir/Muse after verification.
 # 2) OOS stock boot-base.img must be supplied separately (crDroid base removed).
 # 3) Patches/QCACLD/toolchain must pass dry-run on OOS tree first.
-if [ -z "${OOS_KERNEL_COMMIT:-}" ]; then
-  echo "[STOP] OOS_KERNEL_COMMIT not pinned. Verify exact F.22 commit first. No build started."
+# Source pin (Sir decision 2026-12-24): H.40 commit pinned below.
+# NOTE: this is NOT the exact F.22 source (no F.22 commit exists in
+# OnePlusOSS); it is the newest/closest common sm8150 source.
+# Boot-base safety stop: no OOS stock boot-base = no build.
+if [ -z "${BOOT_BASE:-}" ] || [ ! -f "${BOOT_BASE:-}" ]; then
+  echo "[STOP] BOOT_BASE (OxygenOS stock boot image) not supplied. No build started."
   exit 2
 fi
 
@@ -90,8 +94,10 @@ KERNEL_BRANCH="oneplus/sm8150_s_12.1_op7pro"
 # kernel) and the stock boot base were built from. Branch HEAD moves;
 # the 2026-12-12 GitHub build cloned a newer HEAD and the resulting
 # boot image crashed into Qualcomm 900E on test-boot (2026-12-22).
-KERNEL_COMMIT="${OOS_KERNEL_COMMIT:-}"  # MUST pin exact F.22 commit before build; empty = stop
+KERNEL_COMMIT="180d787684d5965be5145bcfbf666ed427b4ea18"  # H.40 sync, NOT exact F.22 source; closest newest common sm8150 source (Sir decision 2026-12-24)
 KSUN_BRANCH="17.0"
+KSUN_REPO="https://github.com/crdroidandroid/android_kernel_oneplus_sm8150"
+KSUN_COMMIT="cce8928f52163f1f187968b32f622047eb122c6a"  # crDroid 17.0 donor pin (2026-12-24)
 
 mkdir -p "$WORK" "$DIST" "$RAW" "$MODSTAGE" "$EXT" "$LOGDIR"
 # Timestamped log per run; build-all.log always points at the latest run.
@@ -926,7 +932,9 @@ if grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" 2>/dev/null; t
   echo "port already present - skipping"
 else
   if [ ! -d "$KSUN17" ]; then
-    run_live "crDroid $KSUN_BRANCH fetch (KSU/SuSFS donor)" git -C "$KSRC" fetch --progress --depth=1 origin "$KSUN_BRANCH":refs/heads/ksun17
+    git -C "$KSRC" remote get-url crdroid >/dev/null 2>&1 || git -C "$KSRC" remote add crdroid "$KSUN_REPO"
+    run_live "crDroid donor pinned commit fetch" git -C "$KSRC" fetch --progress --depth=1 crdroid "$KSUN_COMMIT"
+    git -C "$KSRC" branch -f ksun17 "$KSUN_COMMIT"
     git -C "$KSRC" worktree add "$KSUN17" ksun17
   fi
   # Wholesale copies (donor tree -> build tree)
@@ -1196,7 +1204,7 @@ sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$KSRC/Makefile" || true
 [ -d "$KOUT/.thinlto-cache" ] && rm -rf "$KOUT/.thinlto-cache" || true
 
 # ------------------------------------------------------------------- config
-stage "5 - Config (defconfig + oplus + NetHunter fragment)"
+stage "5 - Config (defconfig + NetHunter fragment)"
 mkdir -p "$WORK/keys"
 if [ ! -f "$WORK/keys/signing_key.pem" ]; then
   openssl req -new -nodes -utf8 -sha256 -days 36500 -batch -x509 \
@@ -1207,8 +1215,13 @@ if [ ! -f "$WORK/keys/signing_key.pem" ]; then
   echo "module signing key generated (fresh key - see GAPS.md)"
 fi
 kmake vendor/sm8150-perf_defconfig
-"$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config" \
-  "$KSRC/arch/arm64/configs/vendor/oplus.config" >/dev/null
+# OxygenOS tree has no vendor/oplus.config (crDroid-only file); merge only if present.
+if [ -f "$KSRC/arch/arm64/configs/vendor/oplus.config" ]; then
+  "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config" \
+    "$KSRC/arch/arm64/configs/vendor/oplus.config" >/dev/null
+else
+  echo "vendor/oplus.config absent in OxygenOS tree - skipping (expected)"
+fi
 "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config" \
   "$SCRIPT_DIR/nethunter-full.config" >/dev/null
 "$KSRC/scripts/config" --file "$KOUT/.config" \
@@ -1236,6 +1249,11 @@ if grep -q "^CONFIG_LOCALVERSION_AUTO=y" "$KOUT/.config"; then die "LOCALVERSION
 grep -q '^CONFIG_LOCALVERSION="-perf-BilluHunter"' "$KOUT/.config" || die "LOCALVERSION name missing - Sir name would not show in version line"
 echo "config parity verified: LTO_NONE=y, ThinLTO off, Shadow Call Stack off"
 grep -E "^CONFIG_KSU=|^CONFIG_KSU_SUSFS=|^CONFIG_TCP_CONG_BBR2=|^CONFIG_R8188EU=" "$KOUT/.config" || true
+# Fail-hard feature asserts (2026-12-24): silent config loss must stop build.
+for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_HID CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET; do
+  grep -qE "^${cfg}=(y|m)$" "$KOUT/.config" || die "$cfg missing in final .config - refusing to build"
+done
+echo "feature config verified: KSU, SUSFS, HID, BT_RFCOMM, CAN, USB_GADGET"
 echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
 
 # -------------------------------------------------------------- kernel build
@@ -1528,7 +1546,7 @@ mkdir -p "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
 : > "$PACK/modules.tsv.new"
 while read -r name; do
   [ -z "$name" ] && continue
-  [ "$name" = "gspca_main.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
+  [ "$name" = "gspca_main.ko" ] && continue # vendor copy ships only in kernel zip
   if [ -f "$MODSTAGE/$name" ]; then
     cp "$MODSTAGE/$name" "$PACK/backend/$name"
     ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
@@ -1538,7 +1556,7 @@ while read -r name; do
 done < "$SCRIPT_DIR/backend-list.txt"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
-  [ "$name" = "qca_cld3_wlan.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
+  [ "$name" = "qca_cld3_wlan.ko" ] && continue # vendor copy ships only in kernel zip
   [ "$name" = "gspca_main.ko" ] && continue
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
@@ -1573,7 +1591,8 @@ awk -F'\t' '$1 ~ /-/ {bad=1} END {exit bad}' "$PACK/modules.tsv" || die "modules
 [ "$(wc -l < "$PACK/modules.tsv")" = "$MODCOUNT" ] || die "modules.tsv count mismatch vs modules"
 grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK uppercase missing"
 grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE uppercase missing"
-grep -q '/dev/block/mapper/vendor_dlkm' "$AK3/anykernel.sh" || die "AK3 vendor mapper path missing"
+grep -q '/dev/block/mapper/vendor' "$AK3/anykernel.sh" || die "AK3 vendor mapper path missing"
+grep -q 'OxygenOS' "$AK3/anykernel.sh" || die "AK3 OxygenOS ROM assert missing"
 grep -q 'B I L L U H U N T E R' "$AK3/anykernel.sh" || die "kernel banner name missing"
 grep -q 'B I L L U H U N T E R' "$PACK/customize.sh" || die "modules banner name missing"
 grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
@@ -1584,10 +1603,10 @@ grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix m
 grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
 [ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "vendor driver duplicate in module zip"
 [ ! -e "$PACK/backend/gspca_main.ko" ] || die "vendor driver duplicate in module zip"
-[ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip vdlkm"
+[ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip"
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
 sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
-sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid 12.14 Android 16|" "$PACK/module.prop"
+sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22|" "$PACK/module.prop"
 run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."
 echo "Magisk module zip done: $MODCOUNT modules"
 
