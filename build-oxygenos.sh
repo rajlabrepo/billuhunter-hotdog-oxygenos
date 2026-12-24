@@ -1112,7 +1112,7 @@ PYEOF
 python3 - "$KSRC" <<'PYEOF'
 import os, re, sys
 root = sys.argv[1]
-rel_re = re.compile(r'#\s*include\s*"(\.\./[^"]+)"')
+rel_re = re.compile(r'#\s*include\s*"((?:\.\./)?[^"/]+/[^"]+\.h)"')
 for dp, dn, fn in os.walk(root):
     if '.git' in dp.split(os.sep):
         dn[:] = []
@@ -1129,7 +1129,9 @@ for dp, dn, fn in os.walk(root):
                 continue
             # ../fs/mount.h style: resolves via include path to the
             # real file under root; do not stub a shadow copy.
-            if os.path.exists(os.path.join(root, rel[3:])):
+            if rel.startswith('../') and os.path.exists(os.path.join(root, rel[3:])):
+                continue
+            if os.path.exists(os.path.join(root, 'include', rel)):
                 continue
             target = os.path.normpath(os.path.join(dp, rel))
             if not os.path.exists(target):
