@@ -492,6 +492,25 @@ say "KSU dry-run:"
 git apply --check --whitespace=nowarn "$WORK/ksu-filtered.patch" 2>&1 | tee "$WORK/out/ksu-reject-list.txt" || true
 git apply --whitespace=nowarn --reject "$WORK/ksu-filtered.patch" 2>&1 | tee -a "$WORK/out/ksu-reject-list.txt" || true
 find . -name '*.rej' | tee -a "$WORK/out/ksu-reject-list.txt"
+
+# Manual KSU insertions for rejected hunks (both final approval): grep-verified
+# anchors, idempotent, fail-hard if anchor missing.
+python3 - <<'PYEOF'
+import pathlib,sys
+def ins(path,anchor,text,before=False):
+    f=pathlib.Path(path);t=f.read_text(errors='ignore')
+    if text.strip() in t: print('already',path);return
+    if anchor not in t: sys.exit('ANCHOR MISSING '+path+' '+anchor)
+    t=t.replace(anchor,(text+anchor) if before else (anchor+text),1);f.write_text(t);print('inserted',path)
+ins('drivers/Kconfig','endmenu','source "drivers/kernelsu/Kconfig"\n',before=True)
+ins('drivers/Makefile','obj-$(CONFIG_KSU) += kernelsu/\n','obj-$(CONFIG_KSU) += kernelsu/\n') if False else None
+f=pathlib.Path('drivers/Makefile');t=f.read_text(errors='ignore')
+if 'kernelsu/' not in t: f.write_text(t+'\nobj-$(CONFIG_KSU) += kernelsu/\n');print('inserted drivers/Makefile')
+ins('drivers/input/input.c','static void input_handle_event','extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n',before=True)
+ins('drivers/input/input.c','\tint disposition = input_get_disposition(dev, type, code, &value);','\n\tksu_handle_input_handle_event(&type, &code, &value);')
+ins('fs/read_write.c','ssize_t vfs_read(struct file *file','extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n',before=True)
+ins('fs/read_write.c','\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_READ))','\n\tksu_handle_vfs_read(&file, &buf, &count, &pos);')
+PYEOF
 echo "CONFIG_KSU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
