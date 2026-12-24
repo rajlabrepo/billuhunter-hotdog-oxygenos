@@ -515,6 +515,57 @@ PYEOF
 cp -a "$WORK/donor-ksu/include/linux/susfs.h" include/linux/susfs.h
 cp -a "$WORK/donor-ksu/include/linux/susfs_def.h" include/linux/susfs_def.h
 cp -a "$WORK/donor-ksu/fs/susfs.c" fs/susfs.c
+
+# SUSFS fs hooks layer (both final approval): donor files defining the
+# 4 missing symbols, susfs hunks only, dry-run + reject list in log.
+say "SUSFS hooks: symbol definition + caller grep (donor)"
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper; do
+  echo "== $s =="; grep -rn "$s" "$WORK/donor-ksu/fs" "$WORK/donor-ksu/include" 2>/dev/null | head -20
+done
+python3 - "$WORK" <<'PYEOF2'
+import subprocess,sys,pathlib
+work=sys.argv[1]; donor=f"{work}/donor-ksu"
+syms=['susfs_get_non_sus_mnt_id_from_mnt','susfs_get_non_sus_vfsmnt_from_vfsmnt','statfs_by_dentry_wrapper','calculate_f_flags_wrapper']
+files=set()
+for s in syms:
+    r=subprocess.run(['grep','-rl',s,f'{donor}/fs',f'{donor}/include'],capture_output=True,text=True)
+    for p in r.stdout.splitlines():
+        rel=p[len(donor)+1:]
+        if rel not in ('fs/susfs.c',) and not rel.startswith('include/linux/susfs'):
+            files.add(rel)
+print('hook files:',sorted(files))
+pathlib.Path(f'{work}/hook-files.txt').write_text('\n'.join(sorted(files)))
+PYEOF2
+if [ -s "$WORK/hook-files.txt" ]; then
+  git -C "$WORK/donor-ksu" diff 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 HEAD -- $(cat "$WORK/hook-files.txt") > "$WORK/susfs-hooks.patch" || true
+  python3 - "$WORK/susfs-hooks.patch" "$WORK/susfs-hooks-filtered.patch" <<'PYEOF2'
+import re,sys
+src,dst=sys.argv[1],sys.argv[2]
+kw=re.compile(r'susfs|statfs_by_dentry_wrapper|calculate_f_flags_wrapper',re.I)
+files=[];cur=None
+for line in open(src,errors='ignore').read().splitlines():
+    if line.startswith('diff --git'): cur={'head':[line],'hunks':[]};files.append(cur)
+    elif cur is not None and not cur['hunks'] and not line.startswith('@@'): cur['head'].append(line)
+    elif line.startswith('@@'): cur['hunks'].append([line])
+    elif cur is not None and cur['hunks']: cur['hunks'][-1].append(line)
+out=[];kept=0
+for f in files:
+    body=[h for h in f['hunks'] if kw.search('\n'.join(h[1:]))]
+    if body:
+        out.extend(f['head'])
+        for h in body: out.extend(h);kept+=1
+open(dst,'w').write('\n'.join(out)+'\n')
+print('susfs hook hunks kept',kept)
+PYEOF2
+  say "SUSFS hooks dry-run:"
+  git apply --check --whitespace=nowarn "$WORK/susfs-hooks-filtered.patch" 2>&1 | tee "$WORK/out/susfs-reject-list.txt" || true
+  git apply --whitespace=nowarn --reject "$WORK/susfs-hooks-filtered.patch" 2>&1 | tee -a "$WORK/out/susfs-reject-list.txt" || true
+  find . -name '*.rej' | tee -a "$WORK/out/susfs-reject-list.txt"
+fi
+say "SUSFS hooks: definition grep after apply"
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper; do
+  echo "== $s =="; grep -rn "$s" fs include 2>/dev/null | grep -v "fs/susfs.c" | head -10
+done
 grep -q "susfs.o" fs/Makefile || echo "obj-y += susfs.o" >> fs/Makefile
 grep "susfs.o" fs/Makefile
 # ext4: oext4 dir missing in source, real ext4 Kconfig commented out
