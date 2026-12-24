@@ -515,7 +515,13 @@ PYEOF
 cp -a "$WORK/donor-ksu/include/linux/susfs.h" include/linux/susfs.h
 cp -a "$WORK/donor-ksu/include/linux/susfs_def.h" include/linux/susfs_def.h
 cp -a "$WORK/donor-ksu/fs/susfs.c" fs/susfs.c
-grep -q "susfs" fs/Makefile || echo "obj-\$(CONFIG_KSU_SUSFS) += susfs.o" >> fs/Makefile
+grep -q "susfs.o" fs/Makefile || echo "obj-y += susfs.o" >> fs/Makefile
+grep "susfs.o" fs/Makefile
+# ext4: oext4 dir missing in source, real ext4 Kconfig commented out
+sed -i 's|^source "fs/oext4/Kconfig"|#source "fs/oext4/Kconfig"|' fs/Kconfig
+sed -i 's|^#source "fs/ext4/Kconfig"|source "fs/ext4/Kconfig"|' fs/Kconfig
+sed -i 's|+= oext4/|+= ext4/|' fs/Makefile
+grep -n "ext4/Kconfig" fs/Kconfig; grep -n "ext4/" fs/Makefile | head -3
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('fs/stat.c');t=f.read_text(errors='ignore')
@@ -539,7 +545,9 @@ echo "# CONFIG_KSU_SUSFS is not set" >> arch/arm64/configs/vendor/sm8150-perf_de
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
-say "CONFIG_KSU=y verified, building"
+grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
+grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
+say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
 # agreed fixes: scoped defines + ion vars + no-rule obj
