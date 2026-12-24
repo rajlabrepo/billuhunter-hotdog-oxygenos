@@ -1518,6 +1518,12 @@ if ! grep -q "config TCP_CONG_BBR2" "$KSRC/net/ipv4/Kconfig"; then
   echo "BBR2 absent in OOS tree - BBR v1 set as default (gap noted)"
 fi
 # Sir order 2026-12-23: name visible in version line (Settings About)
+# Vendor features whose code/headers are absent in OSS tree and whose
+# stub symbol would break core headers (jank struct in task_struct,
+# nandswap.h include in swap.h): disable, gap noted.
+"$KSRC/scripts/config" --file "$KOUT/.config" \
+  --disable OPLUS_JANK_INFO --disable NANDSWAP || true
+echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
 # Assert the parity settings survived olddefconfig; a silent revert
