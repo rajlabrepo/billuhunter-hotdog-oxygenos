@@ -511,7 +511,23 @@ ins('drivers/input/input.c','\tint disposition = input_get_disposition(dev, type
 ins('fs/read_write.c','ssize_t vfs_read(struct file *file','extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n',before=True)
 ins('fs/read_write.c','\tssize_t ret;\n\n\tif (!(file->f_mode & FMODE_READ))','\n\tksu_handle_vfs_read(&file, &buf, &count, &pos);')
 PYEOF
-echo "CONFIG_KSU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+
+cp -a "$WORK/donor-ksu/include/linux/susfs.h" include/linux/susfs.h
+cp -a "$WORK/donor-ksu/include/linux/susfs_def.h" include/linux/susfs_def.h
+cp -a "$WORK/donor-ksu/fs/susfs.c" fs/susfs.c
+grep -q "susfs" fs/Makefile || echo "obj-\$(CONFIG_KSU_SUSFS) += susfs.o" >> fs/Makefile
+python3 - <<'PYEOF'
+import pathlib
+f=pathlib.Path('fs/stat.c');t=f.read_text(errors='ignore')
+if 'ksu_vfs_read_hook' in t and 'extern bool ksu_vfs_read_hook' not in t:
+    f.write_text('extern bool ksu_vfs_read_hook __read_mostly;\n'+t)
+f=pathlib.Path('drivers/kernelsu/infra/event_queue.h');t=f.read_text(errors='ignore')
+if '__poll_t' in t and 'typedef unsigned int __poll_t' not in t:
+    f.write_text('#ifndef __POLL_T_COMPAT\n#define __POLL_T_COMPAT\ntypedef unsigned int __poll_t;\n#endif\n'+t)
+print('susfs/stat/poll compat done')
+PYEOF
+echo "CONFIG_KSU=y"
+echo "# CONFIG_KSU_SUSFS is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
