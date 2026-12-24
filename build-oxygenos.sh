@@ -1072,7 +1072,13 @@ for dp, dn, fn in os.walk(root):
                 os.makedirs(parent, exist_ok=True)
                 if os.path.islink(target):
                     os.unlink(target)
-                open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
+                if rel.endswith('sched_assist_fork.h'):
+                    open(target, 'w').write(
+                        '/* stub: sched_assist vendor code absent */\n'
+                        'struct task_struct;\n'
+                        'static inline void init_task_ux_info(struct task_struct *p) {}\n')
+                else:
+                    open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
                 print('stubbed missing vendor header:', rel)
 for dp, dn, fn in os.walk(root):
     if '.git' in dp.split(os.sep):
@@ -1532,8 +1538,9 @@ fi
 # nandswap.h include in swap.h): disable, gap noted.
 "$KSRC/scripts/config" --file "$KOUT/.config" \
   --disable OPLUS_JANK_INFO --disable NANDSWAP \
-  --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE || true
-echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE (gap noted)"
+  --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE \
+  --disable OPLUS_SECURE_GUARD || true
+echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE OPLUS_SECURE_GUARD (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
 # Assert the parity settings survived olddefconfig; a silent revert
