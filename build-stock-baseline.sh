@@ -112,7 +112,7 @@ for root, dirs, files in os.walk('.'):
                 txt = open(path, errors='ignore').read()
             except Exception:
                 continue
-            for m in re.finditer(r'^\s*source\s+"([^"]+)"', txt, re.M):
+            for m in re.finditer(r'^\s*source\s+"?([^"\s]+)"?', txt, re.M):
                 inc = m.group(1)
                 if '$' in inc:
                     continue
@@ -120,6 +120,11 @@ for root, dirs, files in os.walk('.'):
                     missing.add(inc)
 for inc in sorted(missing):
     print('[baseline] missing Kconfig stub:', inc)
+    parts = inc.split('/')
+    for i in range(1, len(parts)):
+        sub = '/'.join(parts[:i])
+        if os.path.islink(sub) and not os.path.exists(sub):
+            os.unlink(sub)
     if os.path.islink(inc) or os.path.exists(inc):
         os.unlink(inc)
     os.makedirs(os.path.dirname(inc), exist_ok=True)
