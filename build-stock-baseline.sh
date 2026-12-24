@@ -289,7 +289,7 @@ for root,dirs,files in os.walk('drivers/power/oplus'):
     for name in files:
         if not name.endswith(('.c','.h')): continue
         path=os.path.join(root,name); txt=open(path,errors='ignore').read()
-        if 'charger_param' in txt and 'battery.h' not in txt:
+        if 'charger_param' in txt and 'supply/qcom/battery.h' not in txt:
             rel=os.path.relpath('drivers/power/supply/qcom/battery.h',root)
             open(path,'w').write('#include "'+rel+'"\n'+txt)
 print('[baseline] real header includes done')
@@ -357,7 +357,6 @@ if fp.exists():
 print('[baseline] oplus_root unistd32 include done')
 PYEOF
 echo "[baseline] KCFLAGS=$KCFLAGS"
-for f in drivers/crypto/msm/qcedev_smmu.c; do grep -q VMID_INVAL "$KSRC/$f" && sed -i '1i #ifndef VMID_INVAL\n#define VMID_INVAL (-1)\n#endif' "$KSRC/$f"; done
 for f in drivers/gpu/msm/kgsl_drawobj.c; do sed -i '1i #ifndef OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT\n#define OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT 410\n#endif' "$KSRC/$f"; done
 say "scoped defines done"
 python3 - <<'PYEOF'
@@ -377,8 +376,6 @@ PYEOF
 python3 - <<'PYEOF'
 path="drivers/crypto/msm/qcedev_smmu.c"
 t=open(path).read()
-if "VMID_CP_BITSTREAM" in t and "#define VMID_CP_BITSTREAM" not in t:
-    open(path,"w").write("#ifndef VMID_CP_BITSTREAM\n#define VMID_CP_BITSTREAM 0x9\n#endif\n"+t)
 print("[baseline] scoped VMID_CP_BITSTREAM done")
 PYEOF
 python3 - <<'PYEOF'
