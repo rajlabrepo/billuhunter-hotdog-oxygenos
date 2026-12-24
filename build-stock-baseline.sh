@@ -337,6 +337,13 @@ if not os.path.exists(path) or os.path.getsize(path)<10:
     open(path,"w").write("#ifndef _LINUX_TASK_CPUSTATS_H\n#define _LINUX_TASK_CPUSTATS_H\n#include <linux/sched.h>\n#define MAX_CTP_WINDOW 64\nstruct task_cpustat { int pid; int tgid; unsigned long begin; unsigned long end; unsigned int freq; char comm[TASK_COMM_LEN]; };\nstruct kernel_task_cpustat { struct task_cpustat cpustat[MAX_CTP_WINDOW]; };\n#endif\n")
 print("[baseline] task_cpustats header done")
 PYEOF
+python3 - <<'PYEOF'
+path="drivers/crypto/msm/qcedev_smmu.c"
+t=open(path).read()
+if "VMID_CP_BITSTREAM" in t and "#define VMID_CP_BITSTREAM" not in t:
+    open(path,"w").write("#ifndef VMID_CP_BITSTREAM\n#define VMID_CP_BITSTREAM 0x9\n#endif\n"+t)
+print("[baseline] scoped VMID_CP_BITSTREAM done")
+PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
