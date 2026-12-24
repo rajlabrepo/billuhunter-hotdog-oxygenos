@@ -330,6 +330,13 @@ for fp in pathlib.Path('.').rglob('storm-watch.h'):
         fp.write_text(pathlib.Path('drivers/power/supply/qcom/storm-watch.h').read_text()) if 'supply/oplus' in str(fp) else fp.unlink()
 print('[baseline] storm stub cleanup done')
 PYEOF
+python3 - <<'PYEOF'
+import os
+path="include/linux/task_cpustats.h"
+if not os.path.exists(path) or os.path.getsize(path)<10:
+    open(path,"w").write("#ifndef _LINUX_TASK_CPUSTATS_H\n#define _LINUX_TASK_CPUSTATS_H\n#include <linux/sched.h>\n#define MAX_CTP_WINDOW 64\nstruct task_cpustat { int pid; int tgid; unsigned long begin; unsigned long end; unsigned int freq; char comm[TASK_COMM_LEN]; };\nstruct kernel_task_cpustat { struct task_cpustat cpustat[MAX_CTP_WINDOW]; };\n#endif\n")
+print("[baseline] task_cpustats header done")
+PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
