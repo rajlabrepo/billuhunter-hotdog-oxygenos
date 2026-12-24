@@ -165,6 +165,23 @@ try:
     t=open('drivers/power/supply/qcom/smb5-lib.h').read()
     open('drivers/power/supply/qcom/smb5-lib.h','w').write('#include <linux/power_supply.h>\n'+t)
 except OSError: pass
+
+for f,old,new in [
+ ('drivers/gpu/drm/msm/oplus/oplus_dc_diming.c','extern oplus_dc_v2_on;','extern int oplus_dc_v2_on;'),
+]:
+    try:
+        t=open(f).read(); open(f,'w').write(t.replace(old,new))
+    except OSError: pass
+# pdc_pin duplicate: guard trace header struct
+try:
+    t=open('drivers/irqchip/qcom/trace/events/pdc.h').read()
+    open('drivers/irqchip/qcom/trace/events/pdc.h','w').write(t.replace('struct pdc_pin {','struct pdc_pin_trace {'))
+except OSError: pass
+# battery print_reason duplicate from compat: undef before
+try:
+    t=open('drivers/power/supply/qcom/battery.c').read()
+    open('drivers/power/supply/qcom/battery.c','w').write('#undef PR_PARALLEL\n'+t)
+except OSError: pass
 PYEOF
 # Vendor-missing Makefile batch: broken-symlink dirs referenced by
 # obj-y/obj-m need an empty Makefile so compile can proceed.
@@ -401,7 +418,6 @@ if fp.exists():
 print('[baseline] oplus_root unistd32 include done')
 PYEOF
 echo "[baseline] KCFLAGS=$KCFLAGS"
-for f in drivers/gpu/msm/kgsl_drawobj.c; do sed -i '1i #ifndef OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT\n#define OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT 410\n#endif' "$KSRC/$f"; done
 say "scoped defines done"
 python3 - <<'PYEOF'
 import pathlib
