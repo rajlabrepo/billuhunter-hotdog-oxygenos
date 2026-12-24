@@ -1113,6 +1113,8 @@ for dp, dn, fn in os.walk(root):
         except OSError:
             continue
         for rel in rel_re.findall(text):
+            if 'generated/' in rel:
+                continue
             target = os.path.normpath(os.path.join(dp, rel))
             if not os.path.exists(target):
                 parent = os.path.dirname(target)
