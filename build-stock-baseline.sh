@@ -323,6 +323,13 @@ echo "[baseline] KCFLAGS=$KCFLAGS"
 for f in drivers/crypto/msm/qcedev_smmu.c; do grep -q VMID_INVAL "$KSRC/$f" && sed -i '1i #ifndef VMID_INVAL\n#define VMID_INVAL (-1)\n#endif' "$KSRC/$f"; done
 for f in drivers/gpu/msm/kgsl_drawobj.c; do sed -i '1i #ifndef OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT\n#define OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT 410\n#endif' "$KSRC/$f"; done
 say "scoped defines done"
+python3 - <<'PYEOF'
+import pathlib
+for fp in pathlib.Path('.').rglob('storm-watch.h'):
+    if str(fp)!='drivers/power/supply/qcom/storm-watch.h' and fp.stat().st_size<10:
+        fp.write_text('#include "../qcom/storm-watch.h"\n') if 'supply/oplus' in str(fp) else fp.unlink()
+print('[baseline] storm stub cleanup done')
+PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
