@@ -97,6 +97,35 @@ say "source ready, stock defconfig present"
 
 # ---- pure stock build ----
 cd "$KSRC"
+# Vendor-missing Kconfig batch (both-Muse agreement 2026-12-24):
+# stock source has broken symlinks to absent vendor/oplus tree.
+# Create empty Kconfig stubs for every missing sourced file so
+# defconfig can pass; symbols from missing files stay off (gap).
+python3 - <<'PYEOF'
+import os, re
+missing = set()
+for root, dirs, files in os.walk('.'):
+    for f in files:
+        if f.startswith('Kconfig'):
+            path = os.path.join(root, f)
+            try:
+                txt = open(path, errors='ignore').read()
+            except Exception:
+                continue
+            for m in re.finditer(r'^\s*source\s+"([^"]+)"', txt, re.M):
+                inc = m.group(1)
+                if '$' in inc:
+                    continue
+                if not os.path.exists(inc):
+                    missing.add(inc)
+for inc in sorted(missing):
+    print('[baseline] missing Kconfig stub:', inc)
+    if os.path.islink(inc) or os.path.exists(inc):
+        os.unlink(inc)
+    os.makedirs(os.path.dirname(inc), exist_ok=True)
+    open(inc, 'w').close()
+print('[baseline] Kconfig stubs created:', len(missing))
+PYEOF
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 unset KCFLAGS
