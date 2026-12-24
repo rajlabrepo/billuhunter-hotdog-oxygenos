@@ -133,6 +133,28 @@ for inc in sorted(missing):
     open(inc, 'w').close()
 print('[baseline] Kconfig stubs created:', len(missing))
 PYEOF
+# Vendor-missing Makefile batch: broken-symlink dirs referenced by
+# obj-y/obj-m need an empty Makefile so compile can proceed.
+python3 - <<'PYEOF'
+import os
+count = 0
+for root, dirs, files in os.walk('.'):
+    for d in list(dirs) + list(files):
+        path = os.path.join(root, d)
+        if os.path.islink(path) and not os.path.exists(path) and not d.endswith(('.c', '.h', '.S')):
+            os.unlink(path)
+            os.makedirs(path, exist_ok=True)
+            open(os.path.join(path, 'Makefile'), 'w').close()
+            print('[baseline] missing Makefile stub:', path)
+            count += 1
+        elif os.path.isdir(path) and not os.path.islink(path):
+            entries = os.listdir(path)
+            if entries and all(e.startswith('Kconfig') for e in entries):
+                open(os.path.join(path, 'Makefile'), 'w').close()
+                print('[baseline] missing Makefile stub:', path)
+                count += 1
+print('[baseline] Makefile stubs created:', count)
+PYEOF
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 unset KCFLAGS
