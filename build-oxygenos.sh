@@ -1128,7 +1128,16 @@ for dp, dn, fn in os.walk(root):
                 os.makedirs(parent, exist_ok=True)
                 if os.path.islink(target):
                     os.unlink(target)
-                open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
+                if target.endswith('oplus_phoenix.h'):
+                    open(target, 'w').write(
+                        '/* stub: phoenix vendor code absent in OSS tree */\n'
+                        'enum { KERNEL_MM_INIT_DONE, KERNEL_LOCAL_IRQ_ENABLE,\n'
+                        'KERNEL_DELAYACCT_INIT_DONE, KERNEL_DRIVER_INIT_DONE,\n'
+                        'KERNEL_DO_INITCALLS_DONE, KERNEL_INIT_DONE,\n'
+                        'KERNEL_DO_BASIC_SETUP_DONE };\n'
+                        'static inline void phx_set_boot_stage(int stage) {}\n')
+                else:
+                    open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
                 print('stubbed missing relative vendor header:',
                       os.path.relpath(target, root))
 # defconfig symbols with no Kconfig definition anywhere
@@ -1522,8 +1531,9 @@ fi
 # stub symbol would break core headers (jank struct in task_struct,
 # nandswap.h include in swap.h): disable, gap noted.
 "$KSRC/scripts/config" --file "$KOUT/.config" \
-  --disable OPLUS_JANK_INFO --disable NANDSWAP || true
-echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP (gap noted)"
+  --disable OPLUS_JANK_INFO --disable NANDSWAP \
+  --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE || true
+echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
 # Assert the parity settings survived olddefconfig; a silent revert
