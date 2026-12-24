@@ -256,7 +256,7 @@ PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -include linux/oplus_baseline_compat.h"
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
-unset KCFLAGS
+echo "[baseline] KCFLAGS=$KCFLAGS"
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
