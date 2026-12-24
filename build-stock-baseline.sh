@@ -344,6 +344,19 @@ if "VMID_CP_BITSTREAM" in t and "#define VMID_CP_BITSTREAM" not in t:
     open(path,"w").write("#ifndef VMID_CP_BITSTREAM\n#define VMID_CP_BITSTREAM 0x9\n#endif\n"+t)
 print("[baseline] scoped VMID_CP_BITSTREAM done")
 PYEOF
+python3 - <<'PYEOF'
+import os, shutil
+# cam: strip OP_8150_ADAPT branch so real uapi definitions are used
+path="include/uapi/media/cam_isp.h"
+t=open(path).read()
+t=t.replace('#if defined(OP_8150_ADAPT)\n#include "cam_isp_op.h"\n#else\n','',1)
+open(path,"w").write(t)
+# storm: create the exact missing path headers reference, copy of real header
+dst="kernel/msm-4.14/drivers/power/supply/qcom"
+os.makedirs(dst,exist_ok=True)
+shutil.copyfile("drivers/power/supply/qcom/storm-watch.h", dst+"/storm-watch.h")
+print("[baseline] cam uapi + storm exact path done")
+PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
