@@ -1093,6 +1093,72 @@ for dp, dn, fn in os.walk(root):
             open(os.path.join(target, 'Makefile'), 'w').write('# stub\n')
             print('stubbed missing Makefile dir:', os.path.relpath(target, root))
 PYEOF
+# Missing vendor relative includes + defconfig symbols whose Kconfig
+# definition lived in absent vendor code (e.g. CONFIG_OPLUS_HEALTHINFO
+# gates struct request_queue.in_flight; without the symbol the field
+# vanishes and blkdev.h breaks). Stub both, loudly.
+python3 - "$KSRC" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+rel_re = re.compile(r'#\s*include\s*"(\.\./[^"]+)"')
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    for name in fn:
+        if not name.endswith(('.c', '.h', '.S')):
+            continue
+        try:
+            text = open(os.path.join(dp, name), errors='replace').read()
+        except OSError:
+            continue
+        for rel in rel_re.findall(text):
+            target = os.path.normpath(os.path.join(dp, rel))
+            if not os.path.exists(target):
+                parent = os.path.dirname(target)
+                parts = os.path.relpath(parent, root).split(os.sep)
+                cur = root
+                for part in parts:
+                    cur = os.path.join(cur, part)
+                    if os.path.islink(cur) and not os.path.exists(cur):
+                        os.unlink(cur)
+                        os.makedirs(cur)
+                os.makedirs(parent, exist_ok=True)
+                if os.path.islink(target):
+                    os.unlink(target)
+                open(target, 'w').write('/* stub: vendor header absent in OSS tree */\n')
+                print('stubbed missing relative vendor header:',
+                      os.path.relpath(target, root))
+# defconfig symbols with no Kconfig definition anywhere
+defined = set()
+for dp, dn, fn in os.walk(root):
+    if '.git' in dp.split(os.sep):
+        dn[:] = []
+        continue
+    for name in fn:
+        if name.startswith('Kconfig'):
+            try:
+                text = open(os.path.join(dp, name), errors='replace').read()
+            except OSError:
+                continue
+            defined.update(re.findall(r'^\s*(?:menu)?config\s+([A-Za-z0-9_]+)',
+                                      text, re.M))
+defconfig = os.path.join(root, 'arch/arm64/configs/vendor/sm8150-perf_defconfig')
+wanted = {}
+for line in open(defconfig, errors='replace'):
+    m = re.match(r'CONFIG_([A-Za-z0-9_]+)=([ym])\s*$', line.strip())
+    if m:
+        wanted[m.group(1)] = m.group(2)
+missing = {k: v for k, v in wanted.items() if k not in defined}
+if missing:
+    with open(os.path.join(root, 'arch/arm64/Kconfig'), 'a') as f:
+        f.write('\n# Stub symbols: vendor Kconfig absent in OSS tree\n')
+        for sym in sorted(missing):
+            f.write('config %s\n\ttristate "%s (vendor stub)"\n\tdefault %s\n'
+                    % (sym, sym, missing[sym]))
+    print('stubbed missing defconfig Kconfig symbols:',
+          ', '.join(sorted(missing)))
+PYEOF
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
