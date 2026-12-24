@@ -484,10 +484,15 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
         lines=open(mf).read().splitlines(True)
         open(mf,'w').write(''.join(l for l in lines if obj not in l))
     except OSError: pass
+
+try:
+    t=open('kernel/oplus_link_stubs.c').read()
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'struct kernel_packet_info; int kevent_send_to_user(struct kernel_packet_info *a){return 0;} void wakeup_reasons_statics(const char *a,int b){} const struct dev_pm_ops qpnp_pm_ops; int get_Operator_Version(void){return 0;} bool is_project(int a){return false;} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} void sched_assist_target_comm(void *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    open('kernel/oplus_link_stubs.c','w').write(t)
+except OSError: pass
 PYEOF
-
-
-make -k -j"$(nproc)" O="$WORK/out-obj" \
+sed -i 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$WORK/out-obj/.config" || true
+make -k -j"$(nproc)" O="$WORK/out-obj" LDFLAGS_vmlinux=--error-limit=0 \
   CC="$TC/usr/lib/llvm-18/bin/clang" \
   LD="$TC/usr/lib/llvm-18/bin/ld.lld" \
   AR="$TC/usr/lib/llvm-18/bin/llvm-ar" \
