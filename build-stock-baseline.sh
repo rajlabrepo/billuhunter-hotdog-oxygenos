@@ -114,7 +114,7 @@ for root, dirs, files in os.walk('.'):
                 continue
             for m in re.finditer(r'^\s*source\s+"?([^"\s]+)"?', txt, re.M):
                 inc = m.group(1)
-                if '$' in inc:
+                if '$' in inc or '/' not in inc or 'Kconfig' not in inc.rsplit('/',1)[-1]:
                     continue
                 if not os.path.exists(inc):
                     missing.add(inc)
@@ -127,7 +127,9 @@ for inc in sorted(missing):
             os.unlink(sub)
     if os.path.islink(inc) or os.path.exists(inc):
         os.unlink(inc)
-    os.makedirs(os.path.dirname(inc), exist_ok=True)
+    d = os.path.dirname(inc)
+    if d:
+        os.makedirs(d, exist_ok=True)
     open(inc, 'w').close()
 print('[baseline] Kconfig stubs created:', len(missing))
 PYEOF
