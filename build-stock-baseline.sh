@@ -458,8 +458,45 @@ os.makedirs(dst,exist_ok=True)
 shutil.copyfile("drivers/power/supply/qcom/storm-watch.h", dst+"/storm-watch.h")
 print("[baseline] cam uapi + storm exact path done")
 PYEOF
+
+# KernelSU-Next legacy layer (both final approval 2026-12-25): donor fetch
+# inside Actions only, pin b4333e4, KSU hunks only (no SUSFS this layer).
+say "KernelSU layer: fetching donor"
+git clone -q --filter=blob:none https://github.com/crdroidandroid/android_kernel_oneplus_sm8150 "$WORK/donor-ksu" || die "donor clone failed"
+git -C "$WORK/donor-ksu" fetch -q --depth=1 origin b4333e4 2>/dev/null || true
+git -C "$WORK/donor-ksu" fetch -q --depth=1 origin 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 || die "donor base fetch failed"
+git -C "$WORK/donor-ksu" checkout -q b4333e4 2>/dev/null || git -C "$WORK/donor-ksu" checkout -q origin/17.0 || die "donor checkout failed"
+say "donor HEAD: $(git -C "$WORK/donor-ksu" rev-parse HEAD)"
+rm -rf drivers/kernelsu && cp -a "$WORK/donor-ksu/drivers/kernelsu" drivers/kernelsu
+git -C "$WORK/donor-ksu" diff 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 HEAD -- drivers/Kconfig drivers/Makefile drivers/input/input.c fs/exec.c fs/open.c fs/read_write.c fs/stat.c kernel/reboot.c > "$WORK/ksu-port.patch" || true
+python3 - "$WORK/ksu-port.patch" "$WORK/ksu-filtered.patch" <<'PYEOF'
+import re,sys
+src,dst=sys.argv[1],sys.argv[2]
+kw=re.compile(r'kernelsu|ksu_',re.I); bad=re.compile(r'susfs',re.I)
+files=[];cur=None
+for line in open(src,errors='ignore').read().splitlines():
+    if line.startswith('diff --git'): cur={'head':[line],'hunks':[]};files.append(cur)
+    elif cur is not None and not cur['hunks'] and not line.startswith('@@'): cur['head'].append(line)
+    elif line.startswith('@@'): cur['hunks'].append([line])
+    elif cur is not None and cur['hunks']: cur['hunks'][-1].append(line)
+out=[];kept=0
+for f in files:
+    body=[h for h in f['hunks'] if kw.search('\n'.join(h[1:])) and not bad.search('\n'.join(h[1:]))]
+    if body:
+        out.extend(f['head'])
+        for h in body: out.extend(h);kept+=1
+open(dst,'w').write('\n'.join(out)+'\n')
+print('ksu hunks kept',kept)
+PYEOF
+say "KSU dry-run:"
+git apply --check --whitespace=nowarn "$WORK/ksu-filtered.patch" 2>&1 | tee "$WORK/out/ksu-reject-list.txt" || true
+git apply --whitespace=nowarn --reject "$WORK/ksu-filtered.patch" 2>&1 | tee -a "$WORK/out/ksu-reject-list.txt" || true
+find . -name '*.rej' | tee -a "$WORK/out/ksu-reject-list.txt"
+echo "CONFIG_KSU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
-say "defconfig done, building with make -k (all errors in one run)"
+grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
+say "CONFIG_KSU=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
 # agreed fixes: scoped defines + ion vars + no-rule obj
