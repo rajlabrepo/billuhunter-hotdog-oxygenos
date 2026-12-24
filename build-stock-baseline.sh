@@ -182,6 +182,12 @@ try:
     t=open('drivers/power/supply/qcom/battery.c').read()
     open('drivers/power/supply/qcom/battery.c','w').write('#undef PR_PARALLEL\n'+t)
 except OSError: pass
+
+try:
+    t=open('drivers/power/supply/qcom/battery.c').read()
+    t=t.replace('enum print_reason {\n\tPR_PARALLEL\t= BIT(0),\n};\n','')
+    open('drivers/power/supply/qcom/battery.c','w').write(t)
+except OSError: pass
 PYEOF
 # Vendor-missing Makefile batch: broken-symlink dirs referenced by
 # obj-y/obj-m need an empty Makefile so compile can proceed.
