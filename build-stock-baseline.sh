@@ -155,6 +155,51 @@ for root, dirs, files in os.walk('.'):
                 count += 1
 print('[baseline] Makefile stubs created:', count)
 PYEOF
+# Vendor-missing header batch: broken symlink headers and headers
+# referenced from absent vendor include dirs get empty stubs.
+# Generated headers are never stubbed.
+python3 - <<'PYEOF'
+import os, re
+count = 0
+# broken symlink .h files anywhere
+for root, dirs, files in os.walk('.'):
+    for name in list(dirs) + list(files):
+        path = os.path.join(root, name)
+        if name.endswith('.h') and os.path.islink(path) and not os.path.exists(path):
+            if 'generated' in path:
+                continue
+            os.unlink(path)
+            open(path, 'w').close()
+            print('[baseline] missing header stub:', path)
+            count += 1
+# headers referenced as <linux/...> or <soc/...> that do not exist
+refs = set()
+for root, dirs, files in os.walk('.'):
+    if '/.git' in root:
+        continue
+    for name in files:
+        if name.endswith(('.c', '.h')):
+            try:
+                txt = open(os.path.join(root, name), errors='ignore').read()
+            except Exception:
+                continue
+            for m in re.finditer(r'#include\s*<((?:linux|soc)/[^>]+\.h)>', txt):
+                refs.add(m.group(1))
+for inc in sorted(refs):
+    target = os.path.join('include', inc)
+    vendor = any(k in inc for k in ('oplus', 'sched_assist', 'healthinfo', 'special_opt', 'uifirst', 'iomonitor', 'rootguard', 'kevent', 'ommc', 'oufs', 'nandswap', 'lowmem', 'task_cpustats', 'reserve_area', 'memleak', 'process_mm', 'svelte', 'owakelock'))
+    if vendor and not os.path.exists(target) and 'generated' not in target:
+        parts = target.split('/')
+        for i in range(1, len(parts)):
+            sub = '/'.join(parts[:i])
+            if os.path.islink(sub) and not os.path.exists(sub):
+                os.unlink(sub)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        open(target, 'w').close()
+        print('[baseline] missing header stub:', target)
+        count += 1
+print('[baseline] header stubs created:', count)
+PYEOF
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 unset KCFLAGS
