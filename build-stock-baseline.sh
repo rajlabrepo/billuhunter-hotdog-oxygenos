@@ -518,6 +518,9 @@ for img in Image Image.gz Image.gz-dtb; do
     say "OUTPUT MISSING: $img"
   fi
 done
+mkdir -p "$WORK/out/dtb" && find "$WORK/out-obj/arch/arm64/boot/dts" -name "*.dtb" -exec cp {} "$WORK/out/dtb/" \; 2>/dev/null || true
+ls "$WORK/out/dtb" > "$WORK/out/dtb-list.txt" 2>/dev/null || true
+say "dtb count: $(ls "$WORK/out/dtb" 2>/dev/null | wc -l)"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
