@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -DOEM_RELEASE=0 -DSA_SLIDE=0")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1549,7 +1549,8 @@ fi
   --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE \
   --disable OPLUS_SECURE_GUARD --disable OPLUS_SECURE \
   --disable OPLUS_SECURE_COMMON --disable OPLUS_SECURE_QCOM \
-  --disable PHYSICAL_ANTI_FRAGMENTATION --disable VMALLOC_DEBUG || true
+  --disable PHYSICAL_ANTI_FRAGMENTATION --disable VMALLOC_DEBUG \
+  --disable KMALLOC_DEBUG || true
 echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE OPLUS_SECURE_GUARD OPLUS_SECURE* (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
