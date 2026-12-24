@@ -253,7 +253,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
-export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -include linux/oplus_baseline_compat.h"
+export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -include $PWD/include/linux/oplus_baseline_compat.h"
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 echo "[baseline] KCFLAGS=$KCFLAGS"
