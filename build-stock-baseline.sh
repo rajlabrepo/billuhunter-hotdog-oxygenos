@@ -519,13 +519,13 @@ cp -a "$WORK/donor-ksu/fs/susfs.c" fs/susfs.c
 # SUSFS fs hooks layer (both final approval): donor files defining the
 # 4 missing symbols, susfs hunks only, dry-run + reject list in log.
 say "SUSFS hooks: symbol definition + caller grep (donor)"
-for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID; do
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID is_su_session; do
   echo "== $s =="; grep -rn "$s" "$WORK/donor-ksu/fs" "$WORK/donor-ksu/include" 2>/dev/null | head -20
 done
 python3 - "$WORK" <<'PYEOF2'
 import subprocess,sys,pathlib
 work=sys.argv[1]; donor=f"{work}/donor-ksu"
-syms=['susfs_get_non_sus_mnt_id_from_mnt','susfs_get_non_sus_vfsmnt_from_vfsmnt','statfs_by_dentry_wrapper','calculate_f_flags_wrapper','susfs_is_sdcard_android_data_not_decrypted','DEFAULT_KSU_MNT_ID','VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT','CL_COPY_MNT_NS','DEFAULT_KSU_MNT_GROUP_ID']
+syms=['susfs_get_non_sus_mnt_id_from_mnt','susfs_get_non_sus_vfsmnt_from_vfsmnt','statfs_by_dentry_wrapper','calculate_f_flags_wrapper','susfs_is_sdcard_android_data_not_decrypted','DEFAULT_KSU_MNT_ID','VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT','CL_COPY_MNT_NS','DEFAULT_KSU_MNT_GROUP_ID','is_su_session']
 files=set()
 for s in syms:
     r=subprocess.run(['grep','-rl',s,f'{donor}/fs',f'{donor}/include'],capture_output=True,text=True)
@@ -563,8 +563,21 @@ PYEOF2
   find . -name '*.rej' | tee -a "$WORK/out/susfs-reject-list.txt"
   for r in $(find . -name '*.rej'); do echo "== REJECT $r =="; cat "$r"; done
 fi
+python3 - "$WORK" <<'PYEOF2'
+import pathlib,sys,re
+work=sys.argv[1]
+donor=pathlib.Path(f"{work}/donor-ksu/fs/namespace.c").read_text(errors='ignore')
+externs=[l.strip() for l in donor.splitlines() if l.strip().startswith('extern') and 'susfs' in l]
+print('namespace externs from donor:',externs)
+p=pathlib.Path('fs/namespace.c');t=p.read_text(errors='ignore')
+ins='#include <linux/susfs_def.h>\n'+'\n'.join(externs)+'\n'
+if 'susfs_def.h' not in t:
+    if '#include "pnode.h"' not in t: sys.exit('ANCHOR MISSING namespace pnode')
+    t=t.replace('#include "pnode.h"',ins+'#include "pnode.h"',1);p.write_text(t);print('inserted namespace include+externs')
+else: print('already namespace include')
+PYEOF2
 say "SUSFS hooks: definition grep after apply"
-for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID; do
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID is_su_session; do
   echo "== $s =="; grep -rn "$s" fs include 2>/dev/null | grep -v "fs/susfs.c" | head -10
 done
 grep -q "susfs.o" fs/Makefile || echo "obj-y += susfs.o" >> fs/Makefile
