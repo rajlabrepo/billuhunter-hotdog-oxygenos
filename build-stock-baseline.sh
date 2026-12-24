@@ -400,6 +400,32 @@ PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
+echo '[baseline] scoped fixes block running'
+# agreed fixes: scoped defines + ion vars + no-rule obj
+python3 - <<'PYEOF'
+import os
+def prepend(path,line):
+    try: txt=open(path,errors='ignore').read()
+    except OSError: return
+    if line not in txt: open(path,'w').write(line+'\n'+txt)
+prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
+for root,dirs,files in os.walk('drivers'):
+    for name in files:
+        if name.endswith(('.c','.h')):
+            path=os.path.join(root,name)
+            try: txt=open(path,errors='ignore').read()
+            except OSError: continue
+            if 'HW_VERSION__11' in txt or 'HW_VERSION__12' in txt:
+                prepend(path,'#define HW_VERSION__11 11\n#define HW_VERSION__12 12')
+prepend('drivers/staging/android/ion/ion.c','static int ion_cnt_enable; static atomic_long_t ion_total_size;')
+for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
+    try:
+        lines=open(mf).read().splitlines(True)
+        open(mf,'w').write(''.join(l for l in lines if obj not in l))
+    except OSError: pass
+PYEOF
+
+
 make -k -j"$(nproc)" O="$WORK/out-obj" \
   CC="$TC/usr/lib/llvm-18/bin/clang" \
   LD="$TC/usr/lib/llvm-18/bin/ld.lld" \
@@ -430,26 +456,3 @@ say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
 exit $RC
 
-# agreed fixes: scoped defines + ion vars + no-rule obj
-python3 - <<'PYEOF'
-import os
-def prepend(path,line):
-    try: txt=open(path,errors='ignore').read()
-    except OSError: return
-    if line not in txt: open(path,'w').write(line+'\n'+txt)
-prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
-for root,dirs,files in os.walk('drivers'):
-    for name in files:
-        if name.endswith(('.c','.h')):
-            path=os.path.join(root,name)
-            try: txt=open(path,errors='ignore').read()
-            except OSError: continue
-            if 'HW_VERSION__11' in txt or 'HW_VERSION__12' in txt:
-                prepend(path,'#define HW_VERSION__11 11\n#define HW_VERSION__12 12')
-prepend('drivers/staging/android/ion/ion.c','static int ion_cnt_enable; static atomic_long_t ion_total_size;')
-for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
-    try:
-        lines=open(mf).read().splitlines(True)
-        open(mf,'w').write(''.join(l for l in lines if obj not in l))
-    except OSError: pass
-PYEOF
