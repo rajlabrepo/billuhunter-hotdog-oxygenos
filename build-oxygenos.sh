@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -DOEM_RELEASE=0")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1176,6 +1176,10 @@ if missing:
     print('stubbed missing defconfig Kconfig symbols:',
           ', '.join(sorted(missing)))
 PYEOF
+# Rootguard anti-root vendor code absent: drop its obj lines outright
+# (config disable alone did not stop oplus_root.o building).
+sed -i '/rootguard\//d; /oplus_root\.o/d' "$KSRC/arch/arm64/kernel/Makefile"
+echo "dropped rootguard/oplus_root obj lines (vendor absent, gap noted)"
 echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
@@ -1318,6 +1322,8 @@ fi
 grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
   || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
 echo "filename_lookup global definition verified in fs/namei.c"
+grep -n "filename_create\|getname" "$KSRC/fs/namei.c" | head -n 20 || true
+grep -rn "getname" "$KSRC/include/linux/fs.h" | head -n 10 || true
 
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
@@ -1540,7 +1546,8 @@ fi
   --disable OPLUS_JANK_INFO --disable NANDSWAP \
   --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE \
   --disable OPLUS_SECURE_GUARD --disable OPLUS_SECURE \
-  --disable OPLUS_SECURE_COMMON --disable OPLUS_SECURE_QCOM || true
+  --disable OPLUS_SECURE_COMMON --disable OPLUS_SECURE_QCOM \
+  --disable PHYSICAL_ANTI_FRAGMENTATION || true
 echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE OPLUS_SECURE_GUARD OPLUS_SECURE* (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
