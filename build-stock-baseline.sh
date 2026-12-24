@@ -296,7 +296,9 @@ import re as _re
 for root,dirs,files in os.walk('drivers'):
     for name in files:
         if not name.endswith(('.c','.h')): continue
-        path=os.path.join(root,name); txt=open(path,errors='ignore').read()
+        path=os.path.join(root,name)
+        try: txt=open(path,errors='ignore').read()
+        except OSError: continue
         if 'kernel/msm-' in txt and 'battery.h' in txt:
             rel=os.path.relpath('drivers/power/supply/qcom/battery.h',root)
             txt=_re.sub(r'#include "[^"]*kernel/msm-[^"]*battery\.h"','#include "'+rel+'"',txt)
@@ -427,3 +429,27 @@ grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
 exit $RC
+
+# agreed fixes: scoped defines + ion vars + no-rule obj
+python3 - <<'PYEOF'
+import os
+def prepend(path,line):
+    try: txt=open(path,errors='ignore').read()
+    except OSError: return
+    if line not in txt: open(path,'w').write(line+'\n'+txt)
+prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
+for root,dirs,files in os.walk('drivers'):
+    for name in files:
+        if name.endswith(('.c','.h')):
+            path=os.path.join(root,name)
+            try: txt=open(path,errors='ignore').read()
+            except OSError: continue
+            if 'HW_VERSION__11' in txt or 'HW_VERSION__12' in txt:
+                prepend(path,'#define HW_VERSION__11 11\n#define HW_VERSION__12 12')
+prepend('drivers/staging/android/ion/ion.c','static int ion_cnt_enable; static atomic_long_t ion_total_size;')
+for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
+    try:
+        lines=open(mf).read().splitlines(True)
+        open(mf,'w').write(''.join(l for l in lines if obj not in l))
+    except OSError: pass
+PYEOF
