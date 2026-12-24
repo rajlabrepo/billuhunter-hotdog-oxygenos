@@ -346,11 +346,6 @@ print("[baseline] scoped VMID_CP_BITSTREAM done")
 PYEOF
 python3 - <<'PYEOF'
 import os, shutil
-# cam: strip OP_8150_ADAPT branch so real uapi definitions are used
-path="include/uapi/media/cam_isp.h"
-t=open(path).read()
-t=t.replace('#if defined(OP_8150_ADAPT)\n#include "cam_isp_op.h"\n#else\n','',1)
-open(path,"w").write(t)
 # storm: create the exact missing path headers reference, copy of real header
 dst="kernel/msm-4.14/drivers/power/supply/qcom"
 os.makedirs(dst,exist_ok=True)
