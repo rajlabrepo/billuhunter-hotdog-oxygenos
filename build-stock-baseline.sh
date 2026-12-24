@@ -277,6 +277,21 @@ mf=open('mm/Makefile').read()
 for o in ('process_mm_reclaim.o','process_mm_reclaim_weak.o','multi_freearea.o','reserve_area.o'):
     mf='\n'.join(l for l in mf.splitlines() if o not in l)+'\n'
 open('mm/Makefile','w').write(mf)
+# copy real headers over empty stubs with same basename
+import subprocess
+for stub in subprocess.check_output(['find','.','-name','*.h','-size','0'],text=True).splitlines():
+    base=os.path.basename(stub)
+    cands=[c for c in subprocess.check_output(['find','.','-name',base],text=True).splitlines() if os.path.getsize(c)>0]
+    if cands:
+        shutil.copy(cands[0],stub); print('[baseline] real header copy:',stub,'<-',cands[0])
+# battery.h into oplus power files using charger_param
+for root,dirs,files in os.walk('drivers/power/oplus'):
+    for name in files:
+        if not name.endswith(('.c','.h')): continue
+        path=os.path.join(root,name); txt=open(path,errors='ignore').read()
+        if 'charger_param' in txt and 'battery.h' not in txt:
+            rel=os.path.relpath('drivers/power/supply/qcom/battery.h',root)
+            open(path,'w').write('#include "'+rel+'"\n'+txt)
 print('[baseline] real header includes done')
 
 for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
