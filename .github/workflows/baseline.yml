@@ -1,0 +1,49 @@
+name: Stock baseline (manual only - Sir approved 2026-12-24)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Free disk space + install host build tools
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update
+          sudo apt-get install -y git python3 bc flex bison perl make tar xz-utils curl dpkg-dev libssl-dev libelf-dev ccache
+          df -h /
+
+      - name: Restore ccache (baseline key)
+        uses: actions/cache@v4
+        with:
+          path: ~/nethunter-oxygenos-baseline/ccache
+          key: stock-baseline-ccache-${{ hashFiles('build-stock-baseline.sh') }}
+          restore-keys: |
+            stock-baseline-ccache-
+
+      - name: Build stock baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CCACHE_DIR: /home/runner/nethunter-oxygenos-baseline/ccache
+        run: |
+          ccache -M 6G || true
+          bash build-stock-baseline.sh
+          echo "ccache size after build:"
+          du -sh "$CCACHE_DIR" || true
+          ccache -s || true
+
+      - name: Upload baseline output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-baseline-180d7876
+          path: ~/nethunter-oxygenos-baseline/out/
+          if-no-files-found: warn
