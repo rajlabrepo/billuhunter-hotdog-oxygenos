@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4 -DIRQ_NAME_WAKE_SUM=0 -DWS_CNT_SUM=8 -DIRQ_NAME_GLINK=0 -DWS_CNT_MODEM=16 -DWS_CNT_WLAN=32 -DWS_CNT_ADSP=64 -DWS_CNT_CDSP=128 -DWS_CNT_SLPI=256 -DOPLUS_DISPLAY_POWER_DOZE=2 -DOPLUS_DISPLAY_POWER_DOZE_SUSPEND=3 -DOPLUS_DISPLAY_POWER_OFF=0 -DOPLUS_DISPLAY_POWER_ON=1")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4 -DIRQ_NAME_WAKE_SUM=0 -DWS_CNT_SUM=8 -DIRQ_NAME_GLINK=0 -DWS_CNT_MODEM=16 -DWS_CNT_WLAN=32 -DWS_CNT_ADSP=64 -DWS_CNT_CDSP=128 -DWS_CNT_SLPI=256")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1210,7 +1210,7 @@ for d in drivers/gpu/drm/msm/sde drivers/gpu/drm/msm/dsi-staging; do
 #define CUST_A_TRANS 0
 #define CUST_A_OPAQUE 1
 #define CUST_A_NO 2
-#define OPLUS_DISPLAY_POWER_ON 1
+#include "oplus_dsi_support.h"
 EOF
 done
 # touchscreen vendor headers absent: stub with types touch.c needs
@@ -1224,7 +1224,7 @@ EOF
 cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h" <<'EOF'
 /* stub: touchpanel_common vendor header absent in OSS tree */
 struct hw_resource { int TX_NUM, RX_NUM; };
-struct manufacture_info { char manufacture[32]; char version[32]; char *fw_path; };
+#include <soc/oplus/device_info.h>
 struct firmware_headfile { const unsigned char *firmware_data; int firmware_size; };
 struct panel_info {
 	int project_num;
@@ -1240,9 +1240,6 @@ struct panel_info {
 };
 struct touchpanel_data { struct panel_info panel_data; struct hw_resource hw_res; };
 #define MAX_FW_NAME_LENGTH 64
-static const unsigned char FW_18621_HX83112A_NF_DSJM[] = {0};
-static const unsigned char FW_17951_NT36525C_BOE[] = {0};
-static const unsigned char FW_17951_NT36525C_JDI[] = {0};
 EOF
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_dc_diming.h" <<'EOF'
 /* stub: oplus dc diming vendor header absent in OSS tree */
@@ -1252,12 +1249,14 @@ extern int oplus_seed_backlight;
 static inline struct dsi_panel_cmd_set *
 oplus_dsi_update_seed_backlight(struct dsi_panel *panel, int bl, int type)
 { return 0; }
-#define OPLUS_DISPLAY_AOD_SCENE 1
-#define OPLUS_DISPLAY_AOD_HBM_SCENE 2
-#define OPLUS_DISPLAY_POWER_DOZE 2
-#define OPLUS_DISPLAY_POWER_DOZE_SUSPEND 3
-#define OPLUS_DISPLAY_POWER_OFF 0
+#include "oplus_dsi_support.h"
 EOF
+for d in drivers/gpu/drm/msm/sde drivers/gpu/drm/msm/dsi-staging; do
+  cat > "$KSRC/$d/oplus_dsi_support.h" <<'EOF'
+/* stub wrapper: real dsi support header in ../oplus/ */
+#include "../oplus/oplus_dsi_support.h"
+EOF
+done
 cat > "$KSRC/drivers/gpu/drm/msm/oplus_mm_kevent_fb.h" <<'EOF'
 /* stub wrapper: real kevent header in oplus/ */
 #include "oplus/oplus_mm_kevent_fb.h"
@@ -1266,7 +1265,7 @@ EOF
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_mm_kevent_fb.h" <<'EOF'
 /* stub wrapper: real kevent header in ../oplus/ */
 #include "../oplus/oplus_mm_kevent_fb.h"
-#define OPLUS_DISPLAY_NORMAL_SCENE 0
+#include "oplus_dsi_support.h"
 EOF
 # sde_kms uses oplus power wrapper name; map to real function
 sed -i 's/dsi_display_oplus_set_power/dsi_display_set_power/g' \
