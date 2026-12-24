@@ -237,13 +237,15 @@ for root,dirs,files in os.walk('.'):
                 print('[baseline] relative header stub:',target)
 print('[baseline] relative header stubs:',count)
 # cam_isp.h: remove OP branch + one trailing endif (balance verified 2/2 -> 1/1, preprocessor proof)
-path="include/uapi/media/cam_isp.h"; lines=open(path).readlines()
-assert lines[0].startswith('#if defined(OP_8150_ADAPT)')
-del lines[:3]
-for i in range(len(lines)-1,-1,-1):
-    if lines[i].strip()=='#endif':
-        del lines[i]; break
-open(path,'w').writelines(lines)
+import glob
+for path in glob.glob("include/uapi/media/*.h"):
+    lines=open(path).readlines()
+    if lines and lines[0].startswith('#if defined(OP_8150_ADAPT)'):
+        del lines[:3]
+        for i in range(len(lines)-1,-1,-1):
+            if lines[i].strip()=='#endif':
+                del lines[i]; break
+        open(path,'w').writelines(lines); print('[baseline] OP strip:',path)
 # 3. cam uapi includes into camera tree headers using the structs
 for root,dirs,files in os.walk('drivers/media/platform/msm/camera'):
     for name in files:
@@ -263,9 +265,18 @@ for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
 for root,dirs,files in os.walk('drivers/power/supply/qcom'):
     for name in files:
         if not name.endswith(('.c','.h')): continue
-        path=os.path.join(root,name); txt=open(path,errors='ignore').read()
+        path=os.path.join(root,name)
+        if name in ('battery.h','storm-watch.h','smb5-lib.h'): continue
+        txt=open(path,errors='ignore').read()
         if ('storm_watch' in txt or 'charger_param' in txt) and 'storm-watch.h' not in txt:
             txt='#include "storm-watch.h"\n#include "smb5-lib.h"\n#include "battery.h"\n'+txt; open(path,'w').write(txt)
+import shutil
+os.makedirs('drivers/gpu/drm/msm/oplus',exist_ok=True)
+shutil.copy('drivers/gpu/drm/msm/sde/sde_connector.h','drivers/gpu/drm/msm/oplus/sde_connector.h')
+mf=open('mm/Makefile').read()
+for o in ('process_mm_reclaim.o','process_mm_reclaim_weak.o','multi_freearea.o','reserve_area.o'):
+    mf='\n'.join(l for l in mf.splitlines() if o not in l)+'\n'
+open('mm/Makefile','w').write(mf)
 print('[baseline] real header includes done')
 
 for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
