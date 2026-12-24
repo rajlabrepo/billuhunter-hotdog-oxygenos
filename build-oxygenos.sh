@@ -1201,6 +1201,18 @@ echo "wrote task_cpustats stub header with struct definitions"
 # kgsl uses kevent enum id without including its header in OOS tree
 sed -i 's/OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT/409/g' \
   "$KSRC/drivers/gpu/msm/kgsl_drawobj.c" 2>/dev/null || true
+# oplus display private api stub: pull real dsi_display definition
+for d in drivers/gpu/drm/msm/sde drivers/gpu/drm/msm/dsi-staging; do
+  mkdir -p "$KSRC/$d"
+  cat > "$KSRC/$d/oplus_display_private_api.h" <<'EOF'
+/* stub: oplus display private api absent in OSS tree */
+#include "../dsi-staging/dsi_display.h"
+#define CUST_A_TRANS 0
+#define CUST_A_OPAQUE 1
+#define CUST_A_NO 2
+#define OPLUS_DISPLAY_POWER_ON 1
+EOF
+done
 # touchscreen vendor header absent
 mkdir -p "$KSRC/drivers/input/touchscreen/oplus_touchscreen"
 [ -f "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h" ] || \
