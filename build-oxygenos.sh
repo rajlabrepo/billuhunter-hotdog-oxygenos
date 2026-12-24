@@ -1233,6 +1233,20 @@ struct panel_info {
 	int tp_type;
 };
 EOF
+cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_dc_diming.h" <<'EOF'
+/* stub: oplus dc diming vendor header absent in OSS tree */
+struct dsi_panel;
+struct dsi_panel_cmd_set;
+extern int oplus_seed_backlight;
+static inline struct dsi_panel_cmd_set *
+oplus_dsi_update_seed_backlight(struct dsi_panel *panel, int bl, int type)
+{ return 0; }
+#define OPLUS_DISPLAY_AOD_SCENE 1
+#define OPLUS_DISPLAY_AOD_HBM_SCENE 2
+#define OPLUS_DISPLAY_POWER_DOZE 2
+#define OPLUS_DISPLAY_POWER_DOZE_SUSPEND 3
+#define OPLUS_DISPLAY_POWER_OFF 0
+EOF
 # dsi-staging kevent stub must pull real enum header from oplus/
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_mm_kevent_fb.h" <<'EOF'
 /* stub wrapper: real kevent header in ../oplus/ */
