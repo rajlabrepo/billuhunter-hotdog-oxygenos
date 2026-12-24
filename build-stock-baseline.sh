@@ -292,6 +292,15 @@ for root,dirs,files in os.walk('drivers/power/oplus'):
         if 'charger_param' in txt and 'supply/qcom/battery.h' not in txt:
             rel=os.path.relpath('drivers/power/supply/qcom/battery.h',root)
             open(path,'w').write('#include "'+rel+'"\n'+txt)
+import re as _re
+for root,dirs,files in os.walk('drivers'):
+    for name in files:
+        if not name.endswith(('.c','.h')): continue
+        path=os.path.join(root,name); txt=open(path,errors='ignore').read()
+        if 'kernel/msm-' in txt and 'battery.h' in txt:
+            rel=os.path.relpath('drivers/power/supply/qcom/battery.h',root)
+            txt=_re.sub(r'#include "[^"]*kernel/msm-[^"]*battery\.h"','#include "'+rel+'"',txt)
+            open(path,'w').write(txt)
 print('[baseline] real header includes done')
 
 for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
