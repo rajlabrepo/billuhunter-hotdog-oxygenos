@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1120,6 +1120,10 @@ for dp, dn, fn in os.walk(root):
             continue
         for rel in rel_re.findall(text):
             if 'generated/' in rel:
+                continue
+            # ../fs/mount.h style: resolves via include path to the
+            # real file under root; do not stub a shadow copy.
+            if os.path.exists(os.path.join(root, rel[3:])):
                 continue
             target = os.path.normpath(os.path.join(dp, rel))
             if not os.path.exists(target):
