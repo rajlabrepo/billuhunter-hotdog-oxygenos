@@ -330,6 +330,14 @@ for fp in pathlib.Path('.').rglob('storm-watch.h'):
         fp.write_text(pathlib.Path('drivers/power/supply/qcom/storm-watch.h').read_text()) if 'supply/oplus' in str(fp) else fp.unlink()
 print('[baseline] storm stub cleanup done')
 PYEOF
+python3 - <<'PYEOF'
+import pathlib
+for fp in pathlib.Path('drivers/power').rglob('*.h'):
+    t=fp.read_text(errors='ignore')
+    if 'kernel/msm-4.14/drivers/power/supply/qcom/' in t:
+        fp.write_text(t.replace('../../../../kernel/msm-4.14/drivers/power/supply/qcom/','../../supply/qcom/'))
+print('[baseline] storm nested path fixed')
+PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
