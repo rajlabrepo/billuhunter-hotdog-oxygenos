@@ -520,12 +520,18 @@ python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('fs/stat.c');t=f.read_text(errors='ignore')
 if 'ksu_vfs_read_hook' in t and 'extern bool ksu_vfs_read_hook' not in t:
-    f.write_text('extern bool ksu_vfs_read_hook __read_mostly;\n'+t)
+    f.write_text('#include <linux/types.h>\nextern bool ksu_vfs_read_hook __read_mostly;\n'+t)
 f=pathlib.Path('drivers/kernelsu/infra/event_queue.h');t=f.read_text(errors='ignore')
 if '__poll_t' in t and 'typedef unsigned int __poll_t' not in t:
     f.write_text('#ifndef __POLL_T_COMPAT\n#define __POLL_T_COMPAT\ntypedef unsigned int __poll_t;\n#endif\n'+t)
 print('susfs/stat/poll compat done')
 PYEOF
+
+# pdc_pin duplicate: trace header copy collides with real pdc.h
+if [ -f drivers/irqchip/qcom/trace/events/pdc.h ] && grep -q "struct pdc_pin" drivers/irqchip/qcom/trace/events/pdc.h; then
+  sed -i 's/struct pdc_pin/struct pdc_pin_trace/g' drivers/irqchip/qcom/trace/events/pdc.h
+  echo "pdc_pin trace duplicate renamed"
+fi
 echo "CONFIG_KSU=y"
 echo "# CONFIG_KSU_SUSFS is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
