@@ -188,6 +188,12 @@ try:
     t=t.replace('enum print_reason {\n\tPR_PARALLEL\t= BIT(0),\n};\n','')
     open('drivers/power/supply/qcom/battery.c','w').write(t)
 except OSError: pass
+
+try:
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nint get_boot_mode(void){return 0;} bool qpnp_is_power_off_charging(void){return false;} bool qpnp_is_charger_reboot(void){return false;} unsigned int get_project(void){return 0;} unsigned const char *get_PCB_Version(void){return 0;} int get_eng_version(void){return 0;} bool is_confidential(void){return true;} int oplus_daily_build(void){return 0;} void pmicwd_init(struct platform_device *a,struct qpnp_pon *b,bool c){} void kpdpwr_init(struct qpnp_pon *a,bool b){} struct qpnp_pon *sys_reset_dev; void black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void oplus_set_pmicWd_state(int a){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void binder_set_inherit_ux(struct task_struct *a){} void binder_unset_inherit_ux(struct task_struct *a){} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
+    t=open('kernel/Makefile').read()
+    if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
+except OSError: pass
 PYEOF
 # Vendor-missing Makefile batch: broken-symlink dirs referenced by
 # obj-y/obj-m need an empty Makefile so compile can proceed.
