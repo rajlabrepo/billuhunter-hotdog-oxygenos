@@ -270,6 +270,15 @@ for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
             rel=os.path.relpath('drivers/gpu/drm/msm/sde/sde_connector.h',root)
             txt='#include "'+rel+'"\n'+txt; open(path,'w').write(txt)
 print('[baseline] sde_connector includes done')
+
+for root,dirs,files in os.walk('drivers/power/oplus'):
+    for name in files:
+        if not name.endswith(('.c','.h')): continue
+        path=os.path.join(root,name); txt=open(path,errors='ignore').read()
+        if 'storm_watch' in txt and 'storm-watch.h' not in txt:
+            rel=os.path.relpath('drivers/power/supply/qcom/storm-watch.h',root)
+            txt='#include "'+rel+'"\n'+txt; open(path,'w').write(txt)
+print('[baseline] oplus storm includes done')
 # 4. compat defines header
 names="AICL_ICL_STATUS_REG CAM_OEM_GET_ID CHGR_FAST_CHARGE_CURRENT_CFG_REG CHGR_FLOAT_VOLTAGE_CFG_REG DCDC_FSW_SEL_REG DCDC_OTG_CURRENT_LIMIT_CFG_REG EVT2 HIGH_TEMP_AGING ICL_MAX_STATUS_REG ICL_STATUS_REG IRQ_NAME_ABORT IRQ_NAME_WAKE_SUM JEITA_CCCOMP_CFG_COLD_REG JEITA_CCCOMP_CFG_HOT_REG KERNEL_DELAYACCT_INIT_DONE KERNEL_DO_BASIC_SETUP_DONE KERNEL_DO_INITCALLS_DONE KERNEL_DRIVER_INIT_DONE KERNEL_INIT_DONE KERNEL_LOCAL_IRQ_ENABLE KERNEL_MM_INIT_DONE USBIN_5V_AICL_THRESHOLD_REG USBIN_CONT_AICL_THRESHOLD_REG USBIN_CURRENT_LIMIT_CFG_REG WS_CNT_ABORT WS_CNT_ADSP WS_CNT_CDSP WS_CNT_MODEM WS_CNT_POWERKEY WS_CNT_RTCALARM WS_CNT_SLPI WS_CNT_SUM WS_CNT_WLAN CAM_CHECK_CALIBRATION_DATA CAM_DUMP_REQ CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG CAM_OEM_CMD_READ_DEV CAM_OEM_CMD_WRITE_DEV CAM_OEM_RW_REG CAM_OEM_RW_SIZE_MAX CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY CAM_REQ_MGR_REQUEST_DUMP CAM_WRITE_AE_SYNC_DATA CAM_WRITE_CALIBRATION_DATA EVT1 FD_DFCT_ADDR FD_DFCT_NUM_ADDR HEAVY_LOAD_RUNTIME HW_VERSION__13 HW_VERSION__16 H_DATA_MASK MAX_CTP_WINDOW MM_FB_KEY_RATELIMIT_30MIN OEM_RELEASE OPLUS_AUDIO_EVENTID_ADSP_CRASH OPLUS_DISPLAY_EVENTID_GPU_FAULT OPLUS_FB_ADSP_CRASH_RATELIMIT OPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY SA_SLIDE SG_DFCT_ADDR SG_DFCT_NUM_ADDR V_ADDR_SHIFT V_DATA_MASK".split()
 with open('include/linux/oplus_baseline_compat.h','w') as fh:
@@ -279,7 +288,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#define phx_set_boot_stage(...) do{}while(0)\n#define dsi_display_oplus_set_power(...) 0\n#define sde_connector_trigger_event(...) 0\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
-export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -include $PWD/include/linux/oplus_baseline_compat.h"
+export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
 export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 echo "[baseline] KCFLAGS=$KCFLAGS"
