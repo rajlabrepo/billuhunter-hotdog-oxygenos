@@ -541,12 +541,14 @@ if [ -f drivers/irqchip/qcom/trace/events/pdc.h ] && grep -q "struct pdc_pin" dr
   echo "pdc_pin trace duplicate renamed"
 fi
 echo "CONFIG_KSU=y"
-echo "# CONFIG_KSU_SUSFS is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
+grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
+grep "^CONFIG_KSU_SUSFS=" "$WORK/out-obj/.config"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
