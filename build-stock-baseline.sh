@@ -141,6 +141,30 @@ for mf in ['drivers/misc/Makefile']:
         lines=open(mf).read().splitlines(True)
         open(mf,'w').write(''.join(l for l in lines if not any(o in l for o in ['op_ant_detect.o','sim_detect.o'])))
     except OSError: pass
+
+# 12-error fixes
+import re as _re
+for f,old,new in [
+ ('drivers/gpu/drm/msm/oplus/oplus_dc_diming.c','extern seed_mode;','extern int seed_mode;'),
+ ('drivers/power/oplus/vooc_ic/oplus_stm8s.c','static stm8s_parse_fw_from_array','static int stm8s_parse_fw_from_array'),
+ ('drivers/power/oplus/oplus_debug_info.c','static ui_to_soc_jump_flag','static bool ui_to_soc_jump_flag'),
+ ('drivers/power/oplus/oplus_debug_info.c','static flag = false;','static bool flag = false;'),
+]:
+    try:
+        t=open(f).read(); open(f,'w').write(t.replace(old,new))
+    except OSError: pass
+# boot_mode SILENCE/SAU append enum values via compat defines file-local in users
+for f in ['drivers/gpu/drm/msm/oplus/oplus_dsi_support.c','drivers/misc/motor.c']:
+    try:
+        t=open(f).read()
+        if 'MSM_BOOT_MODE__SILENCE' not in t.splitlines()[0]:
+            open(f,'w').write('#define MSM_BOOT_MODE__SILENCE 100\n#define MSM_BOOT_MODE__SAU 101\n'+t)
+    except OSError: pass
+# smb5 enum include
+try:
+    t=open('drivers/power/supply/qcom/smb5-lib.h').read()
+    open('drivers/power/supply/qcom/smb5-lib.h','w').write('#include <linux/power_supply.h>\n'+t)
+except OSError: pass
 PYEOF
 # Vendor-missing Makefile batch: broken-symlink dirs referenced by
 # obj-y/obj-m need an empty Makefile so compile can proceed.
