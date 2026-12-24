@@ -303,6 +303,13 @@ t=t.replace('struct task_struct {','struct task_struct {\n\tunsigned long long g
 f.write_text(t)
 print('[baseline] get_mmlock fields done')
 PYEOF
+python3 - <<'PYEOF'
+import pathlib
+for fp in pathlib.Path('drivers/power').rglob('storm-watch.h'):
+    lines=fp.read_text(errors='ignore').splitlines(True)
+    fp.write_text(''.join(l for l in lines if l.strip() not in ('#include "storm-watch.h"','#include "smb5-lib.h"')))
+print('[baseline] storm self-include stripped')
+PYEOF
 echo "[baseline] KCFLAGS=$KCFLAGS"
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
