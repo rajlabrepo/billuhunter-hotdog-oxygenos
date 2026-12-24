@@ -132,6 +132,15 @@ for inc in sorted(missing):
         os.makedirs(d, exist_ok=True)
     open(inc, 'w').close()
 print('[baseline] Kconfig stubs created:', len(missing))
+
+# boot_mode duplicate: empty the copied stub
+try: open('include/soc/oplus/boot_mode.h','w').write('#pragma once\n#include <soc/oplus/system/boot_mode.h>\n')
+except OSError: pass
+for mf in ['drivers/misc/Makefile']:
+    try:
+        lines=open(mf).read().splitlines(True)
+        open(mf,'w').write(''.join(l for l in lines if not any(o in l for o in ['op_ant_detect.o','sim_detect.o'])))
+    except OSError: pass
 PYEOF
 # Vendor-missing Makefile batch: broken-symlink dirs referenced by
 # obj-y/obj-m need an empty Makefile so compile can proceed.
@@ -417,7 +426,7 @@ for root,dirs,files in os.walk('drivers'):
             except OSError: continue
             if 'HW_VERSION__11' in txt or 'HW_VERSION__12' in txt:
                 prepend(path,'#define HW_VERSION__11 11\n#define HW_VERSION__12 12')
-prepend('drivers/staging/android/ion/ion.c','static int ion_cnt_enable; static atomic_long_t ion_total_size;')
+prepend('drivers/staging/android/ion/ion.c','#include <linux/atomic.h>\nstatic int ion_cnt_enable; static atomic_long_t ion_total_size;')
 for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
     try:
         lines=open(mf).read().splitlines(True)
