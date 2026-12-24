@@ -519,13 +519,13 @@ cp -a "$WORK/donor-ksu/fs/susfs.c" fs/susfs.c
 # SUSFS fs hooks layer (both final approval): donor files defining the
 # 4 missing symbols, susfs hunks only, dry-run + reject list in log.
 say "SUSFS hooks: symbol definition + caller grep (donor)"
-for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper; do
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID; do
   echo "== $s =="; grep -rn "$s" "$WORK/donor-ksu/fs" "$WORK/donor-ksu/include" 2>/dev/null | head -20
 done
 python3 - "$WORK" <<'PYEOF2'
 import subprocess,sys,pathlib
 work=sys.argv[1]; donor=f"{work}/donor-ksu"
-syms=['susfs_get_non_sus_mnt_id_from_mnt','susfs_get_non_sus_vfsmnt_from_vfsmnt','statfs_by_dentry_wrapper','calculate_f_flags_wrapper']
+syms=['susfs_get_non_sus_mnt_id_from_mnt','susfs_get_non_sus_vfsmnt_from_vfsmnt','statfs_by_dentry_wrapper','calculate_f_flags_wrapper','susfs_is_sdcard_android_data_not_decrypted','DEFAULT_KSU_MNT_ID','VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT','CL_COPY_MNT_NS','DEFAULT_KSU_MNT_GROUP_ID']
 files=set()
 for s in syms:
     r=subprocess.run(['grep','-rl',s,f'{donor}/fs',f'{donor}/include'],capture_output=True,text=True)
@@ -541,7 +541,7 @@ if [ -s "$WORK/hook-files.txt" ]; then
   python3 - "$WORK/susfs-hooks.patch" "$WORK/susfs-hooks-filtered.patch" <<'PYEOF2'
 import re,sys
 src,dst=sys.argv[1],sys.argv[2]
-kw=re.compile(r'susfs|statfs_by_dentry_wrapper|calculate_f_flags_wrapper',re.I)
+kw=re.compile(r'susfs|statfs_by_dentry_wrapper|calculate_f_flags_wrapper|DEFAULT_KSU_MNT|VFSMOUNT_MNT_FLAGS_KSU|CL_COPY_MNT_NS',re.I)
 files=[];cur=None
 for line in open(src,errors='ignore').read().splitlines():
     if line.startswith('diff --git'): cur={'head':[line],'hunks':[]};files.append(cur)
@@ -561,9 +561,10 @@ PYEOF2
   git apply --check --whitespace=nowarn "$WORK/susfs-hooks-filtered.patch" 2>&1 | tee "$WORK/out/susfs-reject-list.txt" || true
   git apply --whitespace=nowarn --reject "$WORK/susfs-hooks-filtered.patch" 2>&1 | tee -a "$WORK/out/susfs-reject-list.txt" || true
   find . -name '*.rej' | tee -a "$WORK/out/susfs-reject-list.txt"
+  for r in $(find . -name '*.rej'); do echo "== REJECT $r =="; cat "$r"; done
 fi
 say "SUSFS hooks: definition grep after apply"
-for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper; do
+for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID; do
   echo "== $s =="; grep -rn "$s" fs include 2>/dev/null | grep -v "fs/susfs.c" | head -10
 done
 grep -q "susfs.o" fs/Makefile || echo "obj-y += susfs.o" >> fs/Makefile
