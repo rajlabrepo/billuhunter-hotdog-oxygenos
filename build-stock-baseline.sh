@@ -310,6 +310,15 @@ for fp in pathlib.Path('drivers/power').rglob('storm-watch.h'):
     fp.write_text(''.join(l for l in lines if l.strip() not in ('#include "storm-watch.h"','#include "smb5-lib.h"')))
 print('[baseline] storm self-include stripped')
 PYEOF
+python3 - <<'PYEOF'
+import pathlib
+fp=pathlib.Path('arch/arm64/kernel/oplus_root.S')
+if fp.exists():
+    t=fp.read_text(errors='ignore')
+    if 'asm/unistd32.h' not in t:
+        fp.write_text(t.replace('#include <asm/unistd.h>','#include <asm/unistd.h>\n#include <asm/unistd32.h>',1))
+print('[baseline] oplus_root unistd32 include done')
+PYEOF
 echo "[baseline] KCFLAGS=$KCFLAGS"
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
