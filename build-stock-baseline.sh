@@ -320,6 +320,9 @@ if fp.exists():
 print('[baseline] oplus_root unistd32 include done')
 PYEOF
 echo "[baseline] KCFLAGS=$KCFLAGS"
+for f in drivers/crypto/msm/qcedev_smmu.c; do grep -q VMID_INVAL "$KSRC/$f" && sed -i '1i #ifndef VMID_INVAL\n#define VMID_INVAL (-1)\n#endif' "$KSRC/$f"; done
+for f in drivers/gpu/msm/kgsl_drawobj.c; do sed -i '1i #ifndef OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT\n#define OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT 410\n#endif' "$KSRC/$f"; done
+say "scoped defines done"
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 say "defconfig done, building with make -k (all errors in one run)"
 set +e
