@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -DOEM_RELEASE=0")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -DOEM_RELEASE=0 -DSA_SLIDE=0")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1322,8 +1322,10 @@ fi
 grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
   || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
 echo "filename_lookup global definition verified in fs/namei.c"
-grep -n "filename_create\|getname" "$KSRC/fs/namei.c" | head -n 20 || true
-grep -rn "getname" "$KSRC/include/linux/fs.h" | head -n 10 || true
+# Donor KSU patch reverts vfs_open call to 2-arg form; OOS internal.h
+# declares 3-arg vfs_open(path, file, cred). Restore cred argument.
+sed -i 's/error = vfs_open(&path, file);/error = vfs_open(\&path, file, current_cred());/' "$KSRC/fs/namei.c"
+grep -n "vfs_open" "$KSRC/fs/namei.c" || true
 
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
@@ -1547,7 +1549,7 @@ fi
   --disable OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE \
   --disable OPLUS_SECURE_GUARD --disable OPLUS_SECURE \
   --disable OPLUS_SECURE_COMMON --disable OPLUS_SECURE_QCOM \
-  --disable PHYSICAL_ANTI_FRAGMENTATION || true
+  --disable PHYSICAL_ANTI_FRAGMENTATION --disable VMALLOC_DEBUG || true
 echo "disabled vendor-absent features: OPLUS_JANK_INFO NANDSWAP OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE OPLUS_SECURE_GUARD OPLUS_SECURE* (gap noted)"
 "$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
