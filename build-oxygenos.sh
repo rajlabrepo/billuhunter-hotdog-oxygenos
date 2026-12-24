@@ -1213,11 +1213,29 @@ for d in drivers/gpu/drm/msm/sde drivers/gpu/drm/msm/dsi-staging; do
 #define OPLUS_DISPLAY_POWER_ON 1
 EOF
 done
-# touchscreen vendor header absent
+# touchscreen vendor headers absent: stub with types touch.c needs
 mkdir -p "$KSRC/drivers/input/touchscreen/oplus_touchscreen"
-[ -f "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h" ] || \
-  printf '/* stub: tp_devices vendor header absent */\n' \
-  > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h"
+cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h" <<'EOF'
+/* stub: tp_devices vendor header absent in OSS tree */
+enum { TP_UNKNOWN, TP_OFILM, TP_BIEL, TP_TRULY, TP_BOE, TP_G2Y, TP_TPK,
+       TP_JDI, TP_TIANMA, TP_SAMSUNG, TP_DSJM, TP_BOE_B8 };
+struct tp_dev_name { int type; const char *name; };
+EOF
+cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h" <<'EOF'
+/* stub: touchpanel_common vendor header absent in OSS tree */
+struct hw_resource;
+struct panel_info {
+	int project_num;
+	int *platform_support_project;
+	int *platform_support_project_dir;
+	char **platform_support_commandline;
+	char *test_limit_name;
+	int tp_type;
+};
+EOF
+# sde_kms uses oplus power wrapper name; map to real function
+sed -i 's/dsi_display_oplus_set_power/dsi_display_set_power/g' \
+  "$KSRC/drivers/gpu/drm/msm/sde/sde_kms.c" 2>/dev/null || true
 # Rootguard anti-root vendor code absent: drop its obj lines outright
 # (config disable alone did not stop oplus_root.o building).
 sed -i '/rootguard\//d; /oplus_root\.o/d' "$KSRC/arch/arm64/kernel/Makefile"
