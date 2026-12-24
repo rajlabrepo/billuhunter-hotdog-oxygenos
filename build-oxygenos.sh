@@ -1033,7 +1033,9 @@ inc_bases = ('include', 'include/uapi', 'arch/arm64/include',
 generated_hdrs = {'linux/autoconf.h', 'linux/utsrelease.h',
                   'linux/compile.h', 'linux/bounds.h',
                   'linux/timeconst.h', 'linux/kheaders.h',
-                  'linux/config.h', 'generated/autoconf.h'}
+                  'linux/config.h', 'linux/version.h',
+                  'generated/autoconf.h', 'generated/utsrelease.h',
+                  'generated/compile.h', 'generated/asm-offsets.h'}
 for dp, dn, fn in os.walk(root):
     rel_dp = os.path.relpath(dp, root)
     parts = [] if rel_dp == '.' else rel_dp.split(os.sep)
