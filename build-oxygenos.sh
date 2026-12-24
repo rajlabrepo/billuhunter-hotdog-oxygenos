@@ -1223,7 +1223,9 @@ struct tp_dev_name { int type; char *name; };
 EOF
 cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h" <<'EOF'
 /* stub: touchpanel_common vendor header absent in OSS tree */
-struct hw_resource;
+struct hw_resource { int TX_NUM, RX_NUM; };
+struct manufacture_info { char manufacture[32]; char version[32]; char *fw_path; };
+struct firmware_headfile { const unsigned char *firmware_data; int firmware_size; };
 struct panel_info {
 	int project_num;
 	int *platform_support_project;
@@ -1231,11 +1233,16 @@ struct panel_info {
 	char **platform_support_commandline;
 	char *test_limit_name;
 	int tp_type;
-	char *manufacture_info;
+	struct manufacture_info manufacture_info;
 	char *fw_name;
 	char *chip_name;
+	struct firmware_headfile firmware_headfile;
 };
+struct touchpanel_data { struct panel_info panel_data; struct hw_resource hw_res; };
 #define MAX_FW_NAME_LENGTH 64
+static const unsigned char FW_18621_HX83112A_NF_DSJM[] = {0};
+static const unsigned char FW_17951_NT36525C_BOE[] = {0};
+static const unsigned char FW_17951_NT36525C_JDI[] = {0};
 EOF
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_dc_diming.h" <<'EOF'
 /* stub: oplus dc diming vendor header absent in OSS tree */
@@ -1250,6 +1257,10 @@ oplus_dsi_update_seed_backlight(struct dsi_panel *panel, int bl, int type)
 #define OPLUS_DISPLAY_POWER_DOZE 2
 #define OPLUS_DISPLAY_POWER_DOZE_SUSPEND 3
 #define OPLUS_DISPLAY_POWER_OFF 0
+EOF
+cat > "$KSRC/drivers/gpu/drm/msm/oplus_mm_kevent_fb.h" <<'EOF'
+/* stub wrapper: real kevent header in oplus/ */
+#include "oplus/oplus_mm_kevent_fb.h"
 EOF
 # dsi-staging kevent stub must pull real enum header from oplus/
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_mm_kevent_fb.h" <<'EOF'
