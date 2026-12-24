@@ -1233,6 +1233,12 @@ struct panel_info {
 	int tp_type;
 };
 EOF
+# dsi-staging kevent stub must pull real enum header from oplus/
+cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_mm_kevent_fb.h" <<'EOF'
+/* stub wrapper: real kevent header in ../oplus/ */
+#include "../oplus/oplus_mm_kevent_fb.h"
+#define OPLUS_DISPLAY_NORMAL_SCENE 0
+EOF
 # sde_kms uses oplus power wrapper name; map to real function
 sed -i 's/dsi_display_oplus_set_power/dsi_display_set_power/g' \
   "$KSRC/drivers/gpu/drm/msm/sde/sde_kms.c" 2>/dev/null || true
