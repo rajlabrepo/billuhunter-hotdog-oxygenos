@@ -236,6 +236,14 @@ for root,dirs,files in os.walk('.'):
                 open(target,'w').close(); count+=1
                 print('[baseline] relative header stub:',target)
 print('[baseline] relative header stubs:',count)
+# cam_isp.h: remove OP branch + one trailing endif (balance verified 2/2 -> 1/1, preprocessor proof)
+path="include/uapi/media/cam_isp.h"; lines=open(path).readlines()
+assert lines[0].startswith('#if defined(OP_8150_ADAPT)')
+del lines[:3]
+for i in range(len(lines)-1,-1,-1):
+    if lines[i].strip()=='#endif':
+        del lines[i]; break
+open(path,'w').writelines(lines)
 # 3. cam uapi includes into camera tree headers using the structs
 for root,dirs,files in os.walk('drivers/media/platform/msm/camera'):
     for name in files:
@@ -257,7 +265,7 @@ for root,dirs,files in os.walk('drivers/power/supply/qcom'):
         if not name.endswith(('.c','.h')): continue
         path=os.path.join(root,name); txt=open(path,errors='ignore').read()
         if ('storm_watch' in txt or 'charger_param' in txt) and 'storm-watch.h' not in txt:
-            txt='#include "storm-watch.h"\n#include "smb5-lib.h"\n'+txt; open(path,'w').write(txt)
+            txt='#include "storm-watch.h"\n#include "smb5-lib.h"\n#include "battery.h"\n'+txt; open(path,'w').write(txt)
 print('[baseline] real header includes done')
 
 for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
@@ -268,7 +276,10 @@ for root,dirs,files in os.walk('drivers/gpu/drm/msm'):
         txt=open(path,errors='ignore').read()
         if 'struct sde_connector' in txt and 'sde_connector.h' not in txt:
             rel=os.path.relpath('drivers/gpu/drm/msm/sde/sde_connector.h',root)
-            txt='#include "'+rel+'"\n'+txt; open(path,'w').write(txt)
+            ls=txt.splitlines(True); idx=0
+            for i,l in enumerate(ls):
+                if l.startswith('#include'): idx=i+1
+            ls.insert(idx,'#include "'+rel+'"\n'); open(path,'w').write(''.join(ls))
 print('[baseline] sde_connector includes done')
 
 for root,dirs,files in os.walk('drivers/power/oplus'):
