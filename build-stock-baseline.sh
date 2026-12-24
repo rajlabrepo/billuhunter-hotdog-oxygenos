@@ -290,7 +290,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
         fh.write('#ifndef %s\n#define %s %d\n#endif\n'%(n,n,1000+i))
-    fh.write('struct file_operations; extern const struct file_operations proc_free_area_fops; extern const struct file_operations proc_va_feature_operations;\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\nstatic inline int dsi_display_oplus_set_power(void){return 0;}\nstatic inline int sde_connector_trigger_event(void){return 0;}\n#endif\n')
+    fh.write('struct file_operations; extern const struct file_operations proc_free_area_fops; extern const struct file_operations proc_va_feature_operations;\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\nstatic inline int dsi_display_oplus_set_power(void){return 0;}\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
