@@ -576,6 +576,27 @@ if 'susfs_def.h' not in t:
     t=t.replace('#include "pnode.h"',ins+'#include "pnode.h"',1);p.write_text(t);print('inserted namespace include+externs')
 else: print('already namespace include')
 PYEOF2
+python3 - "$WORK" <<'PYEOF2'
+import pathlib,sys,subprocess
+work=sys.argv[1]; donor=f"{work}/donor-ksu"
+for sym,target in [('CL_COPY_MNT_NS','fs/namespace.c'),('is_su_session','fs/exec.c')]:
+    r=subprocess.run(['grep','-rn',sym,f'{donor}/include',f'{donor}/fs',f'{donor}/kernel'],capture_output=True,text=True)
+    print(sym,'donor grep:'); print(r.stdout[:2000])
+    defs=[]
+    for line in r.stdout.splitlines():
+        content=line.split(':',2)[-1].strip()
+        if content.startswith('#define '+sym) or (sym+'(' in content and ('static' in content or 'extern' in content or 'bool' in content)):
+            defs.append(content)
+    print(sym,'defs:',defs)
+    p=pathlib.Path(target);t=p.read_text(errors='ignore')
+    for d in defs:
+        if d not in t:
+            # insert after first include block line
+            idx=t.find('#include')
+            end=t.find('\n',idx)+1
+            t=t[:end]+d+'\n'+t[end:];print('inserted',sym,'into',target)
+    p.write_text(t)
+PYEOF2
 say "SUSFS hooks: definition grep after apply"
 for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID is_su_session; do
   echo "== $s =="; grep -rn "$s" fs include 2>/dev/null | grep -v "fs/susfs.c" | head -10
