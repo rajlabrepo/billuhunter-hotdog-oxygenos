@@ -521,9 +521,11 @@ import pathlib
 f=pathlib.Path('fs/stat.c');t=f.read_text(errors='ignore')
 if 'ksu_vfs_read_hook' in t and 'extern bool ksu_vfs_read_hook' not in t:
     f.write_text('#include <linux/types.h>\n#include <linux/compiler.h>\nextern bool ksu_vfs_read_hook;\n'+t)
-f=pathlib.Path('drivers/kernelsu/infra/event_queue.h');t=f.read_text(errors='ignore')
-if 'typedef unsigned int __poll_t' not in t:
-    f.write_text('#include <linux/poll.h>\ntypedef unsigned int __poll_t;\n'+t)
+import subprocess
+print('poll_t before:',subprocess.run(['grep','-rl','__poll_t','drivers/kernelsu'],capture_output=True,text=True).stdout)
+subprocess.run("grep -rl '__poll_t' drivers/kernelsu | xargs -r sed -i 's/__poll_t/unsigned int/g'",shell=True)
+print('poll_t after:',subprocess.run(['grep','-rl','__poll_t','drivers/kernelsu'],capture_output=True,text=True).stdout)
+print(open('drivers/kernelsu/infra/event_queue.h').readlines()[:3])
 print('susfs/stat/poll compat done')
 PYEOF
 
