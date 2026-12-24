@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4 -DIRQ_NAME_WAKE_SUM=0 -DWS_CNT_SUM=8 -DIRQ_NAME_GLINK=0 -DWS_CNT_MODEM=16 -DWS_CNT_WLAN=32 -DWS_CNT_ADSP=64 -DWS_CNT_CDSP=128 -DWS_CNT_SLPI=256")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4 -DIRQ_NAME_WAKE_SUM=0 -DWS_CNT_SUM=8 -DIRQ_NAME_GLINK=0 -DWS_CNT_MODEM=16 -DWS_CNT_WLAN=32 -DWS_CNT_ADSP=64 -DWS_CNT_CDSP=128 -DWS_CNT_SLPI=256 -DOPLUS_DISPLAY_POWER_DOZE=2 -DOPLUS_DISPLAY_POWER_DOZE_SUSPEND=3 -DOPLUS_DISPLAY_POWER_OFF=0 -DOPLUS_DISPLAY_POWER_ON=1")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1219,7 +1219,7 @@ cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h" <<'EOF'
 /* stub: tp_devices vendor header absent in OSS tree */
 enum { TP_UNKNOWN, TP_OFILM, TP_BIEL, TP_TRULY, TP_BOE, TP_G2Y, TP_TPK,
        TP_JDI, TP_TIANMA, TP_SAMSUNG, TP_DSJM, TP_BOE_B8 };
-struct tp_dev_name { int type; const char *name; };
+struct tp_dev_name { int type; char *name; };
 EOF
 cat > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h" <<'EOF'
 /* stub: touchpanel_common vendor header absent in OSS tree */
@@ -1231,7 +1231,11 @@ struct panel_info {
 	char **platform_support_commandline;
 	char *test_limit_name;
 	int tp_type;
+	char *manufacture_info;
+	char *fw_name;
+	char *chip_name;
 };
+#define MAX_FW_NAME_LENGTH 64
 EOF
 cat > "$KSRC/drivers/gpu/drm/msm/dsi-staging/oplus_dc_diming.h" <<'EOF'
 /* stub: oplus dc diming vendor header absent in OSS tree */
