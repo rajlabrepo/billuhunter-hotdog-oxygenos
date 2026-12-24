@@ -327,7 +327,7 @@ python3 - <<'PYEOF'
 import pathlib
 for fp in pathlib.Path('.').rglob('storm-watch.h'):
     if str(fp)!='drivers/power/supply/qcom/storm-watch.h' and fp.stat().st_size<10:
-        fp.write_text('#include "../qcom/storm-watch.h"\n') if 'supply/oplus' in str(fp) else fp.unlink()
+        fp.write_text(pathlib.Path('drivers/power/supply/qcom/storm-watch.h').read_text()) if 'supply/oplus' in str(fp) else fp.unlink()
 print('[baseline] storm stub cleanup done')
 PYEOF
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
