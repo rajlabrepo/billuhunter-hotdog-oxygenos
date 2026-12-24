@@ -589,7 +589,7 @@ fi
 # In a plain string expanded unquoted, make would get CC=ccache plus the
 # clang path as a separate target, and ccache would choke on the flags
 # (seen on Kali, where ccache is installed; the VM test had none).
-MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4")
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" "LD=$LLD" "AR=$LLVM_AR" "NM=$LLVM_NM" "OBJCOPY=$LLVM_OBJCOPY" "OBJDUMP=$LLVM_OBJDUMP" "STRIP=$LLVM_STRIP" "CROSS_COMPILE=$CROSS" "CROSS_COMPILE_ARM32=$CROSS32" CLANG_TRIPLE=aarch64-linux-gnu- "KCFLAGS=-fno-builtin-wcslen -Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=implicit-int -DOPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY=0 -DOPLUS_DISPLAY_EVENTID_GPU_FAULT=0 -DMM_FB_KEY_RATELIMIT_30MIN=0 -DOEM_RELEASE=0 -DSA_SLIDE=0 -DOHM_SCHED_FSYNC=0 -DOHM_SCHED_SCHEDLATENCY=1 -DOHM_SCHED_IOWAIT=2 -DOHM_SCHED_DSTATE=3 -DHEAVY_LOAD_RUNTIME=0 -DIRQ_NAME_ABORT=0 -DWS_CNT_ABORT=1 -DWS_CNT_POWERKEY=2 -DWS_CNT_RTCALARM=4 -DIRQ_NAME_WAKE_SUM=0 -DWS_CNT_SUM=8 -DIRQ_NAME_GLINK=0 -DWS_CNT_MODEM=16 -DWS_CNT_WLAN=32 -DWS_CNT_ADSP=64 -DWS_CNT_CDSP=128 -DWS_CNT_SLPI=256")
 
 kmake() { make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" "$@"; }
 
@@ -1186,6 +1186,24 @@ if missing:
     print('stubbed missing defconfig Kconfig symbols:',
           ', '.join(sorted(missing)))
 PYEOF
+# Known vendor stub headers needing real declarations (broken-symlink
+# scan may have created them empty first): write contents explicitly.
+mkdir -p "$KSRC/include/linux"
+cat > "$KSRC/include/linux/task_cpustats.h" <<'EOF'
+/* stub: task_cpustats vendor header absent in OSS tree */
+#define MAX_CTP_WINDOW 32
+struct task_cpustat { unsigned long begin, end; int pid, tgid, freq; char comm[16]; };
+struct kernel_task_cpustat { struct task_cpustat cpustat[MAX_CTP_WINDOW]; };
+EOF
+echo "wrote task_cpustats stub header with struct definitions"
+# kgsl uses kevent enum id without including its header in OOS tree
+sed -i 's/OPLUS_MM_DIRVER_FB_EVENT_ID_GPU_FAULT/409/g' \
+  "$KSRC/drivers/gpu/msm/kgsl_drawobj.c" 2>/dev/null || true
+# touchscreen vendor header absent
+mkdir -p "$KSRC/drivers/input/touchscreen/oplus_touchscreen"
+[ -f "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h" ] || \
+  printf '/* stub: tp_devices vendor header absent */\n' \
+  > "$KSRC/drivers/input/touchscreen/oplus_touchscreen/tp_devices.h"
 # Rootguard anti-root vendor code absent: drop its obj lines outright
 # (config disable alone did not stop oplus_root.o building).
 sed -i '/rootguard\//d; /oplus_root\.o/d' "$KSRC/arch/arm64/kernel/Makefile"
