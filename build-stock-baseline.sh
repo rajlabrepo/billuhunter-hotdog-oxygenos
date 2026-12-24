@@ -21,7 +21,7 @@ if [ ! -x "$TC/usr/lib/llvm-18/bin/clang" ]; then
   DEBDIR="$WORK/toolchain-debs"; mkdir -p "$DEBDIR" "$TC"
   BUNDLE="$WORK/toolchain-clang18-gcc13-debs.tar"
   ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-    "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-build/releases?per_page=100" \
+    "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases?per_page=100" \
     | python3 -c '
 import json,sys
 for rel in json.load(sys.stdin):
@@ -31,7 +31,7 @@ for rel in json.load(sys.stdin):
                 print(a["id"]); raise SystemExit
 raise SystemExit(1)') || die "toolchain bundle asset not found"
   curl -fL --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" \
-    -o "$BUNDLE" "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-build/releases/assets/$ASSET_ID" \
+    -o "$BUNDLE" "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases/assets/$ASSET_ID" \
     || die "toolchain bundle download failed"
   echo "2f2793742c7d1d51af33b106005d70b29cbd33ab5ec5380b0c0e31df58bde3f7  $BUNDLE" | sha256sum -c - \
     || die "toolchain bundle SHA256 mismatch"
