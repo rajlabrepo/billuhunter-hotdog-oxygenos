@@ -1112,7 +1112,7 @@ PYEOF
 python3 - "$KSRC" <<'PYEOF'
 import os, re, sys
 root = sys.argv[1]
-rel_re = re.compile(r'#\s*include\s*"((?:\.\./)?[^"/]+/[^"]+\.h)"')
+rel_re = re.compile(r'#\s*include\s*"((?:\.\./[^"]+|oplus[^"]*\.h))"')
 for dp, dn, fn in os.walk(root):
     if '.git' in dp.split(os.sep):
         dn[:] = []
