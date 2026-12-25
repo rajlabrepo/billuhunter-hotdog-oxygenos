@@ -1027,6 +1027,7 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM CONFIG_OPLUS_FEATURE_ACM_LOGGING \
   CONFIG_OPLUS_FEATURE_THEIA; do
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
+echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Vendor feature configs appended"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
