@@ -1410,6 +1410,18 @@ say "Route B: QCACLD compile, ThinLTO jobs $LTO_JOBS"
   || die "QCACLD wlan.ko compile failed"
 [ -f "$WORK/qcacld-out/drivers/staging/qcacld-3.0/wlan.ko" ] || die "wlan.ko output missing"
 cp "$WORK/qcacld-out/drivers/staging/qcacld-3.0/wlan.ko" "$WORK/out/qca_cld3_wlan.ko"
+"$TC/usr/lib/llvm-18/bin/llvm-strip" --strip-debug "$WORK/out/qca_cld3_wlan.ko" \
+  || die "wlan.ko strip failed"
+SIGN_KEY=""
+for d in "$WORK/out-obj/certs" "$WORK/qcacld-out/certs"; do
+  [ -f "$d/signing_key.pem" ] && SIGN_KEY="$d" && break
+done
+[ -n "$SIGN_KEY" ] || die "signing key not found"
+"$WORK/qcacld-out/scripts/sign-file" sha512 "$SIGN_KEY/signing_key.pem" \
+  "$SIGN_KEY/signing_key.x509" "$WORK/out/qca_cld3_wlan.ko" \
+  || die "wlan.ko sign failed"
+tail -c 64 "$WORK/out/qca_cld3_wlan.ko" | grep -q "Module signature appended" \
+  || die "wlan.ko signature trailer missing"
 say "Route B: qca_cld3_wlan.ko $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes sha256 $(sha256sum "$WORK/out/qca_cld3_wlan.ko" | cut -d' ' -f1)"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
