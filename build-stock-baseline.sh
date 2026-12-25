@@ -597,6 +597,53 @@ for sym,target in [('CL_COPY_MNT_NS','fs/namespace.c'),('is_su_session','fs/exec
             t=t[:end]+d+'\n'+t[end:];print('inserted',sym,'into',target)
     p.write_text(t)
 PYEOF2
+python3 - <<'PYEOF2'
+import pathlib,sys
+p=pathlib.Path('fs/exec.c');t=p.read_text(errors='ignore')
+if 'bool is_su_session' not in t:
+    ext="""#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_su_compat_enabled;
+extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
+extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
+extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval);
+#endif
+"""
+    a='static int __do_execve_file(int fd, struct filename *filename,'
+    if a not in t: sys.exit('ANCHOR MISSING exec do_execve')
+    t=t.replace(a,ext+a,1)
+    a2='\tint retval;\n\n\tif (IS_ERR(filename))'
+    if a2 not in t: sys.exit('ANCHOR MISSING exec retval')
+    flow="""\tint retval;
+#ifdef CONFIG_KSU_SUSFS
+\tbool is_su_session = false;
+#endif
+
+\tif (IS_ERR(filename))
+\t\treturn PTR_ERR(filename);
+
+#ifdef CONFIG_KSU_SUSFS
+\tif (likely(susfs_is_current_proc_no_su()) &&
+\t    !unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
+\t\tgoto orig_flow;
+\tif (static_branch_likely(&ksu_su_compat_enabled)) {
+\t\tif (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
+\t\t\tis_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+\t\telse
+\t\t\tis_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+\t}
+orig_flow:
+#endif
+"""
+    # replace retval+IS_ERR block (keep following return line out of a2? a2 ends before return)
+    t=t.replace(a2,flow.rstrip('\n'),1)
+    # remove duplicate return PTR_ERR line right after flow
+    t=t.replace('#endif\n\t\treturn PTR_ERR(filename);','#endif',1)
+    p.write_text(t);print('inserted exec rejected hunks')
+else: print('already exec is_su_session')
+print([l for l in p.read_text(errors='ignore').splitlines() if 'is_su_session' in l])
+PYEOF2
 say "SUSFS hooks: definition grep after apply"
 for s in susfs_get_non_sus_mnt_id_from_mnt susfs_get_non_sus_vfsmnt_from_vfsmnt statfs_by_dentry_wrapper calculate_f_flags_wrapper susfs_is_sdcard_android_data_not_decrypted DEFAULT_KSU_MNT_ID VFSMOUNT_MNT_FLAGS_KSU_UNSHARED_MNT CL_COPY_MNT_NS DEFAULT_KSU_MNT_GROUP_ID is_su_session; do
   echo "== $s =="; grep -rn "$s" fs include 2>/dev/null | grep -v "fs/susfs.c" | head -10
