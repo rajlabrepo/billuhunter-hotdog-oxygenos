@@ -337,9 +337,17 @@ open('mm/Makefile','w').write(mf)
 import subprocess
 for stub in subprocess.check_output(['find','.','-name','*.h','-size','0'],text=True).splitlines():
     base=os.path.basename(stub)
-    cands=[c for c in subprocess.check_output(['find','.','-name',base],text=True).splitlines() if os.path.getsize(c)>0]
+    cands=sorted(c for c in subprocess.check_output(['find','.','-name',base],text=True).splitlines() if os.path.getsize(c)>0)
     if cands:
-        shutil.copy(cands[0],stub); print('[baseline] real header copy:',stub,'<-',cands[0])
+        sp=stub[2:].split('/')
+        def suffix(c):
+            cp=c[2:].split('/'); n=0
+            while n<len(sp) and n<len(cp) and sp[-1-n]==cp[-1-n]: n+=1
+            return n
+        best=max(cands,key=lambda c:(suffix(c),))
+        shutil.copy(best,stub); print('[baseline] real header copy:',stub,'<-',best)
+for _f,_need in [('drivers/irqchip/qcom/trace/events/pdc.h','TRACE_EVENT(irq_pin_config'),('drivers/irqchip/qcom/trace/events/mpm.h','TRACE_EVENT(')]:
+    _t=open(_f,errors='ignore').read(); assert _need in _t and 'struct pdc_pin {' not in _t,_f
 # battery.h into oplus power files using charger_param
 for root,dirs,files in os.walk('drivers/power/oplus'):
     for name in files:
