@@ -403,10 +403,10 @@ export ARCH=arm64
 export PATH="$TC/usr/lib/llvm-18/bin:$TC/usr/bin:$PATH"
 python3 - <<'PYEOF'
 import pathlib
-f=pathlib.Path('include/linux/sched.h'); t=f.read_text()
-t=t.replace('struct task_struct {','struct task_struct {\n\tunsigned long long get_mmlock_ts;\n\tint get_mmlock;',1)
-f.write_text(t)
-print('[baseline] get_mmlock fields done')
+t=pathlib.Path('include/linux/sched.h').read_text()
+assert t.count('get_mmlock_ts;')==1, t.count('get_mmlock_ts;')
+assert t.count('get_mmlock;')==1, t.count('get_mmlock;')
+print('[baseline] get_mmlock single declaration verified')
 PYEOF
 python3 - <<'PYEOF'
 import pathlib
