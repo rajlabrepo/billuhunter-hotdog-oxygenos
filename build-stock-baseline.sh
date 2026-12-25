@@ -974,6 +974,30 @@ echo "CONFIG_KMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_VMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_DUMP_TASKS_MEM=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo 'CONFIG_LOCALVERSION="-perf+"' >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+# Touch/FP/haptics layer: donor trees replace broken vendor symlinks.
+for tree in drivers/misc/aw8697_haptic drivers/input/touchscreen/oplus_touchscreen \
+  drivers/input/oplus_fp_drivers drivers/input/oplus_secure_common; do
+  [ -d "$WORK/donor-xtended/$tree" ] || die "donor tree missing: $tree"
+  rm -rf "$tree"
+  cp -r "$WORK/donor-xtended/$tree" "$tree" || die "copy failed: $tree"
+done
+grep -q "aw8697_haptic" drivers/misc/Makefile || echo 'obj-$(CONFIG_AW8697_HAPTIC) += aw8697_haptic/' >> drivers/misc/Makefile
+grep -q "aw8697_haptic" drivers/misc/Kconfig || echo 'source "drivers/misc/aw8697_haptic/Kconfig"' >> drivers/misc/Kconfig
+grep -q "oplus_touchscreen" drivers/input/touchscreen/Makefile || echo 'obj-$(CONFIG_TOUCHPANEL_OPLUS) += oplus_touchscreen/' >> drivers/input/touchscreen/Makefile
+grep -q "oplus_touchscreen" drivers/input/touchscreen/Kconfig || echo 'source "drivers/input/touchscreen/oplus_touchscreen/Kconfig"' >> drivers/input/touchscreen/Kconfig
+grep -q "oplus_fp_drivers" drivers/input/Makefile || echo 'obj-$(CONFIG_OPLUS_FINGERPRINT) += oplus_fp_drivers/' >> drivers/input/Makefile
+grep -q "oplus_fp_drivers" drivers/input/Kconfig || echo 'source "drivers/input/oplus_fp_drivers/Kconfig"' >> drivers/input/Kconfig
+grep -q "oplus_secure_common" drivers/input/Makefile || echo 'obj-$(CONFIG_OPLUS_SECURE_COMMON) += oplus_secure_common/' >> drivers/input/Makefile
+grep -q "oplus_secure_common" drivers/input/Kconfig || echo 'source "drivers/input/oplus_secure_common/Kconfig"' >> drivers/input/Kconfig
+for cfg in CONFIG_AW8697_HAPTIC CONFIG_TOUCHPANEL_OPLUS CONFIG_TOUCHPANEL_SYNAPTICS \
+  CONFIG_TOUCHPANEL_NOVA CONFIG_TOUCHPANEL_SAMSUNG CONFIG_TOUCHPANEL_SYNAPTICS_S3706 \
+  CONFIG_TOUCHPANEL_NOVA_NT36672C_NOFLASH CONFIG_TOUCHPANEL_SAMSUNG_S6SY761 \
+  CONFIG_OPLUS_FINGERPRINT CONFIG_OPLUS_FINGERPRINT_GKI_DISABLE \
+  CONFIG_OPLUS_FINGERPRINT_QCOM CONFIG_OPLUS_FINGERPRINT_GOODIX \
+  CONFIG_OPLUS_SECURE CONFIG_OPLUS_SECURE_COMMON CONFIG_OPLUS_SECURE_QCOM; do
+  echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+done
+say "Touch/FP/haptics layer: donor trees + wiring + config done"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
