@@ -1034,6 +1034,13 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM CONFIG_OPLUS_FEATURE_ACM_LOGGING \
 done
 echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Vendor feature configs appended"
+# WireGuard layer: crDroid pin tree via git archive from donor clone.
+mkdir -p "$WORK/wg" && git -C "$WORK/donor-ksu" archive 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 drivers/net/wireguard | tar -x -C "$WORK/wg" || die "wireguard extract failed"
+rm -rf drivers/net/wireguard && cp -r "$WORK/wg/drivers/net/wireguard" drivers/net/wireguard || die "wireguard copy failed"
+grep -q "wireguard" drivers/net/Kconfig || echo 'source "drivers/net/wireguard/Kconfig"' >> drivers/net/Kconfig
+grep -q "wireguard" drivers/net/Makefile || echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> drivers/net/Makefile
+echo "CONFIG_WIREGUARD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "WireGuard layer done"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
