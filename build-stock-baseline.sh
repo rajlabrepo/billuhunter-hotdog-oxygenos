@@ -674,13 +674,13 @@ if [ -f drivers/irqchip/qcom/trace/events/pdc.h ] && grep -q "struct pdc_pin" dr
   echo "pdc_pin trace duplicate renamed"
 fi
 # Kevent layer (both final approval 2026-12-25): Xtended donor fetch
-# inside Actions only, pin f9f6ac303a0a, feedback files only.
+# inside Actions only, pin f9f6ac303a0ab0bafba9b57372b7b1df8b386f04, feedback files only.
 # Known gap: kevent wrapper aliases onto fb_guard genl path;
 # stock unit-34 raw netlink rewrite is a later RE layer.
 say "Kevent layer: fetching Xtended donor"
 git clone -q --filter=blob:none https://github.com/Xtended-Devices/kernel_oneplus_sm8150 "$WORK/donor-xtended" || die "xtended clone failed"
-git -C "$WORK/donor-xtended" fetch -q --depth=1 origin f9f6ac303a0a || die "xtended pin fetch failed"
-git -C "$WORK/donor-xtended" checkout -q f9f6ac303a0a || die "xtended checkout failed"
+git -C "$WORK/donor-xtended" fetch -q --depth=1 origin f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended pin fetch failed"
+git -C "$WORK/donor-xtended" checkout -q f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended checkout failed"
 say "xtended HEAD: $(git -C "$WORK/donor-xtended" rev-parse HEAD)"
 mkdir -p drivers/soc/oplus/system/feedback include/soc/oplus/system
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/kernel_fb.c" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kernel_fb.c copy failed"
