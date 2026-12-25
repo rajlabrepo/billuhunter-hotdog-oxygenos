@@ -403,7 +403,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
         fh.write('#ifndef %s\n#define %s %d\n#endif\n'%(n,n,1000+i))
-    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\n\n\n#endif\n')
+    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\n\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
@@ -773,11 +773,37 @@ grep -q "kgsl_get_unmmaped_area_from_anti_fragment" drivers/gpu/msm/kgsl_reserve
 [ "$(grep -c 'process_mm_reclaim\.o' mm/Makefile)" = 1 ] || die "mm Makefile process_mm_reclaim.o count != 1"
 [ "$(grep -c 'multi_freearea\.o' mm/Makefile)" = 1 ] || die "mm Makefile multi_freearea.o count != 1"
 [ "$(grep -c 'reserve_area\.o' mm/Makefile)" = 1 ] || die "mm Makefile reserve_area.o count != 1"
-for m in OPLUS_FEATURE_MULTI_FREEAREA OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY OPLUS_FEATURE_PROCESS_RECLAIM; do
+for m in OPLUS_FEATURE_MULTI_FREEAREA OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY OPLUS_FEATURE_PROCESS_RECLAIM OPLUS_FEATURE_MEMLEAK_DETECT; do
   [ "$(grep -c "^#define $m " include/linux/oplus_baseline_compat.h)" = 1 ] || die "compat macro $m count != 1"
 done
 ! grep -q "OPLUS_FEATURE_MODEM_MINIDUMP\|OPLUS_FEATURE_SSR\|OPLUS_FEATURE_SECURE_GUARD\|OPLUS_FEATURE_ROOT_CHECK" include/linux/oplus_baseline_compat.h || die "excluded vendor macro defined in compat"
 say "MM FLC layer: 10 donor files + wiring asserts done"
+# Route A1-prime layer (both final approval 2026-12-25): donor-full
+# malloc_track + task_mem at same Xtended pin restore stock memleak
+# feature/exports and real Kconfig definitions; defaults inert (0).
+say "Route A1-prime layer: copying malloc_track + task_mem donor files"
+mkdir -p mm/malloc_track mm/task_mem
+for spec in \
+  "mm/malloc_track/Kconfig 486 79dd80fc73b7391b47985198e5d9d80f7ceb6c47" \
+  "mm/malloc_track/Kconfig.compat 472 c52150503264c2d2e9dd8e0967325aa6d09bfbf2" \
+  "mm/malloc_track/Kconfig.in 495 cbb7ee68a01b37ec20e46d99f5f2f0c092a50a66" \
+  "mm/malloc_track/slub_track.c 29811 6e5b844d74c1aac7ae39dfa4c43723f3bf7b386b" \
+  "mm/malloc_track/vmalloc_track.c 13865 2aa0b44a5703c77ebf6d908396d2059a5a1adb57" \
+  "mm/task_mem/Kconfig 215 95905a56907fff98fa2e2baf64835ebf0387ca9a" \
+  "mm/task_mem/Makefile 119 55ed1c73dcccf467637b5d3bc32953c8f4b0680c" \
+  "mm/task_mem/tasks_memory.c 7023 185cf9bef5d6edfd147e255b928fb381a9b5f85b"; do
+  set -- $spec
+  test "$(git -C "$WORK/donor-xtended" rev-parse "HEAD:$1")" = "$3" || die "memleak donor blob mismatch: $1"
+  rm -f "$1"
+  cp "$WORK/donor-xtended/$1" "$1" || die "memleak donor copy failed: $1"
+  test "$(stat -c%s "$1")" = "$2" || die "memleak donor size mismatch: $1"
+done
+grep -q "create_kmalloc_debug" mm/malloc_track/slub_track.c || die "create_kmalloc_debug donor missing"
+grep -q "EXPORT_SYMBOL(kmalloc_debug_caches)" mm/malloc_track/slub_track.c || die "kmalloc_debug_caches export donor missing"
+grep -q "EXPORT_SYMBOL(kmalloc_debug_enable)" mm/malloc_track/slub_track.c || die "kmalloc_debug_enable export donor missing"
+grep -q "create_vmalloc_debug" mm/malloc_track/vmalloc_track.c || die "create_vmalloc_debug donor missing"
+grep -q "update_user_tasklist" mm/task_mem/tasks_memory.c || die "update_user_tasklist donor missing"
+say "Route A1-prime layer: 8 donor files + asserts done"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -939,6 +965,10 @@ echo "CONFIG_OPLUS_FEATURE_QCOM_PMICWD=y" >> arch/arm64/configs/vendor/sm8150-pe
 say "Kevent + boot/project/pmicwd layers: files + wiring + config done"
 echo "CONFIG_KSU=y"
 echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_KMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_VMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_DUMP_TASKS_MEM=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo 'CONFIG_LOCALVERSION="-perf+"' >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
@@ -1091,6 +1121,13 @@ for cfg in CONFIG_PROCESS_RECLAIM=y CONFIG_PROCESS_RECLAIM_ENHANCE=y CONFIG_PHYS
   grep -q "^$cfg" "$WORK/out-obj/.config" || die "MM FLC config assertion failed: $cfg"
   say "MM FLC config OK: $cfg"
 done
+for cfg in CONFIG_KMALLOC_DEBUG=y CONFIG_VMALLOC_DEBUG=y CONFIG_DUMP_TASKS_MEM=y CONFIG_MODVERSIONS=y; do
+  grep -q "^$cfg" "$WORK/out-obj/.config" || die "Route A1-prime config assertion failed: $cfg"
+  say "Route A1-prime config OK: $cfg"
+done
+grep -q '^CONFIG_LOCALVERSION="-perf+"$' "$WORK/out-obj/.config" || die "CONFIG_LOCALVERSION -perf+ assertion failed"
+! grep -q "^CONFIG_MEMLEAK_DETECT_THREAD=y" "$WORK/out-obj/.config" || die "CONFIG_MEMLEAK_DETECT_THREAD unexpectedly enabled (stock off)"
+! grep -q "^CONFIG_SVELTE=y" "$WORK/out-obj/.config" || die "CONFIG_SVELTE unexpectedly enabled (stock off)"
 ! grep -q "^CONFIG_OPLUS_HEALTHINFO=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_HEALTHINFO unexpectedly enabled (excluded layer)"
 ! grep -q "^CONFIG_OPLUS_FEATURE_MM_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_MM_FEEDBACK unexpectedly enabled (excluded layer)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
@@ -1126,7 +1163,7 @@ say "MM FLC stubs retired: 33 -> 21"
 grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.c || die "oplus_root documented OFF stub signature missing"
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
-sed -i 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$WORK/out-obj/.config" || true
+grep -q "^CONFIG_MODVERSIONS=y" "$WORK/out-obj/.config" || die "CONFIG_MODVERSIONS not set before make (Route A1-prime)"
 # ccache: compiler cache so unchanged files are not recompiled on the
 # next build (same pattern as build-oxygenos.sh / crDroid script).
 # Without the ccache wrapper in CC the restored cache folder stays
@@ -1271,6 +1308,12 @@ PYEOF
 sym_lines="$(wc -l < "$WORK/out/abi/Module.symvers")"
 sym_crc_nonzero="$(awk '$1 != "0x00000000" {c++} END {print c+0}' "$WORK/out/abi/Module.symvers")"
 say "abi proof: ko-inventory $ko_count modules, Module.symvers $sym_lines lines, nonzero CRC $sym_crc_nonzero"
+[ "$sym_crc_nonzero" -gt 0 ] || die "Module.symvers nonzero CRC count is 0 (MODVERSIONS proof failed)"
+for s in create_kmalloc_debug create_vmalloc_debug kmalloc_debug_caches kmalloc_debug_enable enable_vmalloc_debug disable_vmalloc_debug update_user_tasklist; do
+  grep -Eq "[[:space:]]$s[[:space:]]" "$WORK/out/abi/Module.symvers" || die "memleak export missing in Module.symvers: $s"
+done
+grep -qFx "# unique vermagic count=$ko_count vermagic=4.14.180-perf+ SMP preempt mod_unload modversions aarch64" "$WORK/out/abi/modinfo.txt" || die "unique vermagic != stock vendor32 vermagic"
+say "Route A1-prime ABI asserts OK: CRC nonzero, 7 memleak exports, vermagic stock-equal"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
