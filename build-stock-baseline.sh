@@ -3,6 +3,7 @@
 # Sir approved 2026-12-24 after both-Muse analysis and agreement.
 set -uo pipefail
 WORK="${WORK:-$HOME/nethunter-oxygenos-baseline}"
+REPO_DIR="$(pwd)"
 mkdir -p "$WORK/out"
 LOG="$WORK/out/baseline-build.log"
 exec > >(tee -a "$LOG") 2>&1
@@ -784,6 +785,63 @@ echo "CONFIG_KSU=y"
 echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
+
+# NetHunter config layer (both-Muse final approval 2026-12-25): pinned
+# proven crDroid fragment merged, not appended. 15 absent-source symbols
+# (BBR2, Kprofiles/KLapse, wake gestures, CH343/XR/UCAN etc.) stay
+# deferred named layers; no fake Kconfig symbols. Six built-in->module
+# downgrades (RC_CORE, RC_MAP, USB_EHCI_HCD, USB_EHCI_PCI, VIDEO_IR_I2C,
+# HID_QVR) accepted exactly as fragment. No QCACLD/OOT/packaging here.
+NH_FRAGMENT="$REPO_DIR/nethunter-full.config"
+[ -f "$NH_FRAGMENT" ] || die "NetHunter fragment missing: $NH_FRAGMENT"
+echo "154c2949408f609f70b6b94c806fa77ab8f66ab092f9653ae365d8ac3627eef7  $NH_FRAGMENT" | sha256sum -c - || die "NetHunter fragment SHA256 mismatch"
+cp "$WORK/out-obj/.config" "$WORK/out/pre-nethunter.config"
+KCONFIG_CONFIG="$WORK/out-obj/.config" scripts/kconfig/merge_config.sh -m "$WORK/out-obj/.config" "$NH_FRAGMENT" || die "NetHunter fragment merge failed"
+make O="$WORK/out-obj" olddefconfig || die "olddefconfig after NetHunter merge failed"
+NH_FRAGMENT="$NH_FRAGMENT" NH_CONFIG="$WORK/out-obj/.config" NH_AUDIT="$WORK/out/nethunter-config-audit.txt" python3 - <<'PYEOF'
+import os, re
+def parse(path):
+    d={}
+    for line in open(path, errors='ignore'):
+        line=line.strip()
+        m=re.match(r'^(CONFIG_[A-Za-z0-9_]+)=(.*)$', line)
+        if m: d[m.group(1)]=m.group(2)
+        else:
+            m=re.match(r'^# (CONFIG_[A-Za-z0-9_]+) is not set$', line)
+            if m: d[m.group(1)]='n'
+    return d
+req=parse(os.environ['NH_FRAGMENT']); fin=parse(os.environ['NH_CONFIG'])
+exact=[k for k,v in req.items() if fin.get(k)==v]
+changed=[k for k in req if k in fin and fin[k]!=req[k]]
+dropped=[k for k in req if k not in fin]
+deferred="AUTO_KPROFILES_MSM_DRM BOEFFLA_WL_BLOCKER CPU_IDLE_GOV_TEO DEFAULT_BBR2 DRM_MSM_KCAL_CTRL KLAPSE KPROFILES KSU_SUSFS_PRIORITY_UID_FILTER TCP_CONG_BBR2 WAKE_GESTURES IR_IMON_DECODER USB_LED USB_SERIAL_CH343 USB_SERIAL_XR CAN_UCAN".split()
+downgrade="RC_CORE RC_MAP USB_EHCI_HCD USB_EHCI_PCI VIDEO_IR_I2C HID_QVR".split()
+with open(os.environ['NH_AUDIT'],'w') as f:
+    f.write(f"requested fragment symbols: {len(req)}\n")
+    f.write(f"final .config exact-match: {len(exact)}\n")
+    f.write(f"changed: {len(changed)}\ndropped/absent: {len(dropped)}\n")
+    f.write(f"final .config =m count (module count before packaging): {sum(1 for v in fin.values() if v=='m')}\n")
+    f.write(f"final .config =y count: {sum(1 for v in fin.values() if v=='y')}\n")
+    f.write("\ndeferred absent-source symbols (named, not faked):\n")
+    for s in deferred:
+        k='CONFIG_'+s; f.write(f"{k} requested={req.get(k,'-')} final={fin.get(k,'absent')}\n")
+    f.write("\nsix built-in->module downgrades (accepted as fragment):\n")
+    for s in downgrade:
+        k='CONFIG_'+s; f.write(f"{k} requested={req.get(k,'-')} final={fin.get(k,'absent')}\n")
+    f.write("\nchanged symbols (requested -> final):\n")
+    for k in sorted(changed): f.write(f"{k} {req[k]} -> {fin[k]}\n")
+    f.write("\ndropped/absent symbols (requested):\n")
+    for k in sorted(dropped): f.write(f"{k}={req[k]}\n")
+print(f"[baseline] NetHunter audit: requested={len(req)} exact={len(exact)} changed={len(changed)} dropped={len(dropped)} modules_m={sum(1 for v in fin.values() if v=='m')}")
+PYEOF
+[ -f "$WORK/out/nethunter-config-audit.txt" ] || die "NetHunter config audit missing"
+for cfg in CONFIG_KSU=y CONFIG_KSU_SUSFS=y CONFIG_MMAP_LOCK_OPT=y CONFIG_CFG80211=y CONFIG_MAC80211=m CONFIG_CFG80211_WEXT=y CONFIG_USB_F_HID=y CONFIG_USB_CONFIGFS_F_HID=y CONFIG_RC_CORE=m CONFIG_RC_MAP=m CONFIG_USB_EHCI_HCD=m CONFIG_USB_EHCI_PCI=m CONFIG_VIDEO_IR_I2C=m CONFIG_HID_QVR=m; do
+  grep -q "^$cfg" "$WORK/out-obj/.config" || die "NetHunter core assertion failed: $cfg"
+  say "NetHunter core OK: $cfg"
+done
+! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
+! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
+say "NetHunter config layer merged + olddefconfig + audit done"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
 grep -q "^CONFIG_OPLUS_FEATURE_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_FEEDBACK not set in final .config"
 grep "^CONFIG_OPLUS_FEATURE_FEEDBACK=" "$WORK/out-obj/.config"
