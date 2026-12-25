@@ -1386,7 +1386,10 @@ QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CROSS_COMPILE="$TC/usr/bin/aarch64-linux-gnu-"
   CROSS_COMPILE_ARM32="$TC/usr/bin/arm-linux-gnueabi-"
   CLANG_TRIPLE=aarch64-linux-gnu-
-  CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default)
+  CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default
+  WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn
+  MODNAME=wlan WLAN_PROFILE=default
+  KCFLAGS=-Wno-error=gnu-variable-sized-type-not-at-end)
 "${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
 LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
 [ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
