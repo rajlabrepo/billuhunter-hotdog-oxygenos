@@ -1399,7 +1399,7 @@ QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default
   WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn
   MODNAME=wlan WLAN_PROFILE=default
-  KCFLAGS="-Wno-error @$WORK/qcacld-inc.rsp -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src")
+  KCFLAGS="-Wno-error -Dktime_get_boottime_ns=ktime_get_boot_ns @$WORK/qcacld-inc.rsp -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src")
 "${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
 LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
 [ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
