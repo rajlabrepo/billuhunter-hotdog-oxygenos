@@ -1366,6 +1366,11 @@ grep -q 'HDD_INC' "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild" || die "H
 sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$WORK/qcacld-src/Makefile"
 cp "$WORK/out-obj/.config" "$WORK/qcacld-out/.config"
 cp "$WORK/out-obj/Module.symvers" "$WORK/qcacld-out/Module.symvers"
+# QCA_CLD_WLAN default n and absent from OxygenOS .config: without this
+# the M= build silently builds 0 modules (proven run 51799536463).
+printf 'CONFIG_QCA_CLD_WLAN=m\nCONFIG_QCA_CLD_WLAN_PROFILE="default"\n' >> "$WORK/qcacld-out/.config"
+grep -q "^CONFIG_QCA_CLD_WLAN=m" "$WORK/qcacld-out/.config" || die "CONFIG_QCA_CLD_WLAN=m missing"
+grep -q '^CONFIG_QCA_CLD_WLAN_PROFILE="default"' "$WORK/qcacld-out/.config" || die "QCA_CLD profile missing"
 QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CC="$CC_USE" LD="$TC/usr/lib/llvm-18/bin/ld.lld"
   AR="$TC/usr/lib/llvm-18/bin/llvm-ar" NM="$TC/usr/lib/llvm-18/bin/llvm-nm"
