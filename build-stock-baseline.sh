@@ -1179,7 +1179,7 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
     t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; enabling requires verifiedbootstate setter RE (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
 except OSError: pass
