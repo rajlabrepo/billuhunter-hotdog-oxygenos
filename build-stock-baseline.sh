@@ -998,6 +998,20 @@ for cfg in CONFIG_AW8697_HAPTIC CONFIG_TOUCHPANEL_OPLUS CONFIG_TOUCHPANEL_SYNAPT
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
 say "Touch/FP/haptics layer: donor trees + wiring + config done"
+# Storage layer: donor exfat, pristine f2fs on, of2fs deferred (no donor).
+[ -d "$WORK/donor-xtended/fs/exfat" ] || die "donor fs/exfat missing"
+rm -rf fs/exfat
+cp -r "$WORK/donor-xtended/fs/exfat" fs/exfat || die "fs/exfat copy failed"
+sed -i 's|^#source "fs/f2fs/Kconfig"|source "fs/f2fs/Kconfig"|' fs/Kconfig
+sed -i 's|^source "fs/of2fs/Kconfig"|#source "fs/of2fs/Kconfig"|' fs/Kconfig
+sed -i '\|obj-$(CONFIG_F2FS_FS).*of2fs/|d' fs/Makefile
+grep -q '^source "fs/f2fs/Kconfig"' fs/Kconfig || die "f2fs Kconfig wiring failed"
+for cfg in CONFIG_F2FS_FS CONFIG_F2FS_STAT_FS CONFIG_F2FS_FS_XATTR \
+  CONFIG_F2FS_FS_POSIX_ACL CONFIG_F2FS_FS_SECURITY CONFIG_F2FS_FS_ENCRYPTION \
+  CONFIG_F2FS_BD_STAT CONFIG_EXFAT_FS CONFIG_EXFAT_DISCARD; do
+  echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+done
+say "Storage layer: exfat donor + f2fs on, of2fs deferred"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
