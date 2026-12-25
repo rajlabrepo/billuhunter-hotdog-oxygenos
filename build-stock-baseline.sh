@@ -1379,7 +1379,8 @@ QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   STRIP="$TC/usr/lib/llvm-18/bin/llvm-strip"
   CROSS_COMPILE="$TC/usr/bin/aarch64-linux-gnu-"
   CROSS_COMPILE_ARM32="$TC/usr/bin/arm-linux-gnueabi-"
-  CLANG_TRIPLE=aarch64-linux-gnu-)
+  CLANG_TRIPLE=aarch64-linux-gnu-
+  CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default)
 "${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
 LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
 [ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
