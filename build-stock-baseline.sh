@@ -183,7 +183,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void binder_set_inherit_ux(struct task_struct *a){} void binder_unset_inherit_ux(struct task_struct *a){} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -388,9 +388,9 @@ _os.makedirs('arch/arm64/kernel/rootguard',exist_ok=True)
 open('arch/arm64/kernel/rootguard/oplus_root.h','w').write('')
 print('[baseline] rootguard stub done')
 # 4. compat defines header
-names="AICL_ICL_STATUS_REG CAM_OEM_GET_ID CHGR_FAST_CHARGE_CURRENT_CFG_REG CHGR_FLOAT_VOLTAGE_CFG_REG DCDC_FSW_SEL_REG DCDC_OTG_CURRENT_LIMIT_CFG_REG ICL_MAX_STATUS_REG ICL_STATUS_REG IRQ_NAME_ABORT IRQ_NAME_WAKE_SUM JEITA_CCCOMP_CFG_COLD_REG JEITA_CCCOMP_CFG_HOT_REG KERNEL_DELAYACCT_INIT_DONE KERNEL_DO_BASIC_SETUP_DONE KERNEL_DO_INITCALLS_DONE KERNEL_DRIVER_INIT_DONE KERNEL_INIT_DONE KERNEL_LOCAL_IRQ_ENABLE KERNEL_MM_INIT_DONE USBIN_5V_AICL_THRESHOLD_REG USBIN_CONT_AICL_THRESHOLD_REG USBIN_CURRENT_LIMIT_CFG_REG WS_CNT_ABORT WS_CNT_ADSP WS_CNT_CDSP WS_CNT_MODEM WS_CNT_POWERKEY WS_CNT_RTCALARM WS_CNT_SLPI WS_CNT_SUM WS_CNT_WLAN CAM_CHECK_CALIBRATION_DATA CAM_DUMP_REQ CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG CAM_OEM_CMD_READ_DEV CAM_OEM_CMD_WRITE_DEV CAM_OEM_RW_REG CAM_OEM_RW_SIZE_MAX CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY CAM_REQ_MGR_REQUEST_DUMP CAM_WRITE_AE_SYNC_DATA CAM_WRITE_CALIBRATION_DATA FD_DFCT_ADDR FD_DFCT_NUM_ADDR HEAVY_LOAD_RUNTIME H_DATA_MASK MAX_CTP_WINDOW MM_FB_KEY_RATELIMIT_30MIN OPLUS_AUDIO_EVENTID_ADSP_CRASH OPLUS_DISPLAY_EVENTID_GPU_FAULT OPLUS_FB_ADSP_CRASH_RATELIMIT OPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY SA_SLIDE SG_DFCT_ADDR SG_DFCT_NUM_ADDR V_ADDR_SHIFT V_DATA_MASK".split()
-assert len(names)==57, len(names)
-for _gone in 'EVT1 EVT2 OEM_RELEASE HIGH_TEMP_AGING HW_VERSION__13 HW_VERSION__16'.split(): assert _gone not in names, _gone
+names="AICL_ICL_STATUS_REG CAM_OEM_GET_ID CHGR_FAST_CHARGE_CURRENT_CFG_REG CHGR_FLOAT_VOLTAGE_CFG_REG DCDC_FSW_SEL_REG DCDC_OTG_CURRENT_LIMIT_CFG_REG ICL_MAX_STATUS_REG ICL_STATUS_REG IRQ_NAME_ABORT IRQ_NAME_WAKE_SUM JEITA_CCCOMP_CFG_COLD_REG JEITA_CCCOMP_CFG_HOT_REG KERNEL_DELAYACCT_INIT_DONE KERNEL_DO_BASIC_SETUP_DONE KERNEL_DO_INITCALLS_DONE KERNEL_DRIVER_INIT_DONE KERNEL_INIT_DONE KERNEL_LOCAL_IRQ_ENABLE KERNEL_MM_INIT_DONE USBIN_5V_AICL_THRESHOLD_REG USBIN_CONT_AICL_THRESHOLD_REG USBIN_CURRENT_LIMIT_CFG_REG WS_CNT_ABORT WS_CNT_ADSP WS_CNT_CDSP WS_CNT_MODEM WS_CNT_POWERKEY WS_CNT_RTCALARM WS_CNT_SLPI WS_CNT_SUM WS_CNT_WLAN CAM_CHECK_CALIBRATION_DATA CAM_DUMP_REQ CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG CAM_OEM_CMD_READ_DEV CAM_OEM_CMD_WRITE_DEV CAM_OEM_RW_REG CAM_OEM_RW_SIZE_MAX CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY CAM_REQ_MGR_REQUEST_DUMP CAM_WRITE_AE_SYNC_DATA CAM_WRITE_CALIBRATION_DATA FD_DFCT_ADDR FD_DFCT_NUM_ADDR HEAVY_LOAD_RUNTIME H_DATA_MASK MAX_CTP_WINDOW MM_FB_KEY_RATELIMIT_30MIN OPLUS_AUDIO_EVENTID_ADSP_CRASH OPLUS_DISPLAY_EVENTID_GPU_FAULT OPLUS_FB_ADSP_CRASH_RATELIMIT OPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY SG_DFCT_ADDR SG_DFCT_NUM_ADDR V_ADDR_SHIFT V_DATA_MASK".split()
+assert len(names)==56, len(names)
+for _gone in 'EVT1 EVT2 OEM_RELEASE HIGH_TEMP_AGING HW_VERSION__13 HW_VERSION__16 SA_SLIDE'.split(): assert _gone not in names, _gone
 with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
@@ -706,6 +706,25 @@ test -s drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c || die "qcom_pwkpwr.c
 rm -f kernel/irq/soc/oplus/system/oplus_project.h
 test ! -e kernel/irq/soc/oplus/system/oplus_project.h || die "cpuhotplug oplus_project shadow still present"
 grep -q "OEM_RELEASE" include/soc/oplus/system/oplus_project_data_ocdt.h || die "OEM_RELEASE missing in ocdt header"
+# Sched-assist/UX layer (both final approval 2026-12-25): same Xtended pin,
+# 17 donor files to include/linux/sched_assist (headers for callers) and
+# kernel/sched_assist (obj-y build dir, kernel/Makefile already descends).
+# Sysctls/task_struct fields already stock: not redefined. UX stubs retired
+# only where donor defines/inlines them; proc_va/is_heavy_load/list_sort_add
+# stubs kept (donor does not define them).
+say "Sched-assist layer: copying donor files"
+mkdir -p include/linux/sched_assist kernel/sched_assist
+for sf in Kconfig Makefile sched_assist_common.c sched_assist_common.h sched_assist_binder.h sched_assist_fork.h sched_assist_futex.c sched_assist_futex.h sched_assist_mutex.c sched_assist_mutex.h sched_assist_rwsem.c sched_assist_rwsem.h sched_assist_slide.c sched_assist_slide.h sched_assist_trace.h sched_assist_workqueue.c sched_assist_workqueue.h; do
+  cp "$WORK/donor-xtended/include/linux/sched_assist/$sf" "include/linux/sched_assist/$sf" || die "sched_assist $sf copy failed (include)"
+  cp "$WORK/donor-xtended/include/linux/sched_assist/$sf" "kernel/sched_assist/$sf" || die "sched_assist $sf copy failed (kernel)"
+done
+test "$(stat -c%s kernel/sched_assist/sched_assist_common.c)" = "36579" || die "sched_assist_common.c size mismatch"
+grep -q "^void enqueue_ux_thread" kernel/sched_assist/sched_assist_common.c || die "enqueue_ux_thread missing"
+grep -q "^void uxchain_rwsem_down" kernel/sched_assist/sched_assist_common.c || die "uxchain_rwsem_down missing"
+grep -q "obj-y += sched_assist_common.o" kernel/sched_assist/Makefile || die "sched_assist Makefile wiring missing"
+grep -q "#define SA_SLIDE" include/linux/sched_assist/sched_assist_common.h || die "SA_SLIDE define missing"
+grep -q "sched_assist/" kernel/Makefile || die "kernel/Makefile sched_assist descend missing"
+say "Sched-assist layer: 17 files x2 + wiring asserts done"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -796,9 +815,9 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} struct task_struct; void sched_assist_target_comm(struct task_struct *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
-    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} void dequeue_ux_thread(void *a,void *b){} void drop_ux_task_cpus(void *a){} void enqueue_ux_thread(void *a,void *b){} int find_ux_task_cpu(void *a){return 0;} void init_task_ux_info(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_heavy_ux_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} void mutex_list_add(void *a,void *b){} void mutex_set_inherit_ux(void *a){} void mutex_unset_inherit_ux(void *a){} bool oplus_root_check_succ(void){return false;} void oplus_root_reboot(void){} void page_to_flc(void *a){} void *pick_ux_thread(void *a){return 0;} void place_entity_adjust_ux_task(void *a,void *b){} const struct file_operations proc_free_area_fops; void rwsem_list_add(void *a,void *b){} void rwsem_set_inherit_ux(void *a){} void rwsem_unset_inherit_ux(void *a){} unsigned long long sched_assist_input_boost_duration; bool sched_assist_scene(int a){return false;} bool sched_assist_task_misfit(void *a){return false;} void set_ux_task_cpu_common_by_prio(void *a,int b){} void set_ux_task_to_prefer_cpu(void *a,int b){} bool should_ux_preempt_wakeup(void *a,void *b){return false;} bool should_ux_task_skip_cpu(void *a,int b){return false;} bool should_ux_task_skip_further_check(void *a){return false;} int sysctl_input_boost_enabled; int sysctl_sched_assist_scene_handler(struct ctl_table *a,int b,void *c,size_t *d,long long *e){return 0;} bool test_task_ux(void *a){return false;} void update_ux_sched_cputopo(void){} void ux_init_cpu_data(int a){} void ux_init_rq_data(void *a){} bool ux_skip_sync_wakeup(void *a){return false;} struct rw_semaphore; void uxchain_rwsem_down(struct rw_semaphore *a){} void uxchain_rwsem_up(struct rw_semaphore *a){} void uxchain_rwsem_wake(struct task_struct *a,struct rw_semaphore *b){}\n')
+    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} bool oplus_root_check_succ(void){return false;} void oplus_root_reboot(void){} void page_to_flc(void *a){} const struct file_operations proc_free_area_fops;\n')
 except OSError: pass
 PYEOF
 sed -i 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$WORK/out-obj/.config" || true
