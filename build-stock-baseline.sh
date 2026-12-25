@@ -1382,7 +1382,9 @@ grep -q '^CONFIG_QCA_CLD_WLAN_PROFILE="default"' "$WORK/qcacld-out/.config" || d
 find "$WORK/qcacld-src/drivers/staging/qcacld-3.0" \
   "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn" \
   "$WORK/qcacld-src/drivers/staging/fw-api" \
-  -name '*.h' -printf '%h\n' 2>/dev/null | sort -u | sed 's/^/-I/' > "$WORK/qcacld-inc.rsp"
+  -name '*.h' -printf '%h\n' 2>/dev/null | sort -u > "$WORK/qcacld-dirs.txt"
+sed 's|/[^/]*$||' "$WORK/qcacld-dirs.txt" >> "$WORK/qcacld-dirs.txt"
+sort -u "$WORK/qcacld-dirs.txt" | sed 's/^/-I/' > "$WORK/qcacld-inc.rsp"
 [ -s "$WORK/qcacld-inc.rsp" ] || die "QCACLD inc dirs not found"
 say "Route B: QCACLD inc dirs $(wc -l < "$WORK/qcacld-inc.rsp")"
 QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
@@ -1397,7 +1399,7 @@ QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default
   WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn
   MODNAME=wlan WLAN_PROFILE=default
-  KCFLAGS="-Wno-error=gnu-variable-sized-type-not-at-end @$WORK/qcacld-inc.rsp -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src")
+  KCFLAGS="-Wno-error=gnu-variable-sized-type-not-at-end -Wno-error=pointer-sign -Wno-error=implicit-function-declaration @$WORK/qcacld-inc.rsp -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src")
 "${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
 LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
 [ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
