@@ -673,11 +673,44 @@ if [ -f drivers/irqchip/qcom/trace/events/pdc.h ] && grep -q "struct pdc_pin" dr
   sed -i 's/struct pdc_pin/struct pdc_pin_trace/g' drivers/irqchip/qcom/trace/events/pdc.h
   echo "pdc_pin trace duplicate renamed"
 fi
+# Kevent layer (both final approval 2026-12-25): Xtended donor fetch
+# inside Actions only, pin f9f6ac303a0a, feedback files only.
+# Known gap: kevent wrapper aliases onto fb_guard genl path;
+# stock unit-34 raw netlink rewrite is a later RE layer.
+say "Kevent layer: fetching Xtended donor"
+git clone -q --filter=blob:none https://github.com/Xtended-Devices/kernel_oneplus_sm8150 "$WORK/donor-xtended" || die "xtended clone failed"
+git -C "$WORK/donor-xtended" fetch -q --depth=1 origin f9f6ac303a0a || die "xtended pin fetch failed"
+git -C "$WORK/donor-xtended" checkout -q f9f6ac303a0a || die "xtended checkout failed"
+say "xtended HEAD: $(git -C "$WORK/donor-xtended" rev-parse HEAD)"
+mkdir -p drivers/soc/oplus/system/feedback include/soc/oplus/system
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/kernel_fb.c" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kernel_fb.c copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h" drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h || die "fb_guard header copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/Makefile" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/Kconfig" drivers/soc/oplus/system/feedback/Kconfig || die "feedback Kconfig copy failed"
+cp "$WORK/donor-xtended/include/soc/oplus/system/kernel_fb.h" include/soc/oplus/system/kernel_fb.h || die "kernel_fb.h copy failed"
+python3 - <<'PYEOF'
+import pathlib
+f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
+old="/*\nint kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}*/"
+new="int kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}\nEXPORT_SYMBOL(kevent_send_to_user);"
+assert t.count(old)==1, "kevent wrapper anchor count != 1"
+f.write_text(t.replace(old,new))
+pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\n')
+pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n')
+print('kevent wrapper uncommented, system wiring written')
+PYEOF
+grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kevent wrapper missing after uncomment"
+grep -q "kernel_fb.o" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile wiring missing"
+echo "CONFIG_OPLUS_SYSTEM_KERNEL=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_OPLUS_FEATURE_FEEDBACK=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "Kevent layer: files + wiring + config done"
 echo "CONFIG_KSU=y"
 echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
+grep -q "^CONFIG_OPLUS_FEATURE_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_FEEDBACK not set in final .config"
+grep "^CONFIG_OPLUS_FEATURE_FEEDBACK=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
@@ -710,7 +743,7 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'struct kernel_packet_info; int kevent_send_to_user(struct kernel_packet_info *a){return 0;} void wakeup_reasons_statics(const char *a,int b){} const struct dev_pm_ops qpnp_pm_ops; int get_Operator_Version(void){return 0;} bool is_project(int a){return false;} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} struct task_struct; void sched_assist_target_comm(struct task_struct *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} const struct dev_pm_ops qpnp_pm_ops; int get_Operator_Version(void){return 0;} bool is_project(int a){return false;} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} struct task_struct; void sched_assist_target_comm(struct task_struct *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
     t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} void dequeue_ux_thread(void *a,void *b){} void drop_ux_task_cpus(void *a){} void enqueue_ux_thread(void *a,void *b){} int find_ux_task_cpu(void *a){return 0;} void init_task_ux_info(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_heavy_ux_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} void mutex_list_add(void *a,void *b){} void mutex_set_inherit_ux(void *a){} void mutex_unset_inherit_ux(void *a){} bool oplus_root_check_succ(void){return false;} void oplus_root_reboot(void){} void page_to_flc(void *a){} void *pick_ux_thread(void *a){return 0;} void place_entity_adjust_ux_task(void *a,void *b){} const struct file_operations proc_free_area_fops; void rwsem_list_add(void *a,void *b){} void rwsem_set_inherit_ux(void *a){} void rwsem_unset_inherit_ux(void *a){} unsigned long long sched_assist_input_boost_duration; bool sched_assist_scene(int a){return false;} bool sched_assist_task_misfit(void *a){return false;} void set_ux_task_cpu_common_by_prio(void *a,int b){} void set_ux_task_to_prefer_cpu(void *a,int b){} bool should_ux_preempt_wakeup(void *a,void *b){return false;} bool should_ux_task_skip_cpu(void *a,int b){return false;} bool should_ux_task_skip_further_check(void *a){return false;} int sysctl_input_boost_enabled; int sysctl_sched_assist_scene_handler(struct ctl_table *a,int b,void *c,size_t *d,long long *e){return 0;} bool test_task_ux(void *a){return false;} void update_ux_sched_cputopo(void){} void ux_init_cpu_data(int a){} void ux_init_rq_data(void *a){} bool ux_skip_sync_wakeup(void *a){return false;} struct rw_semaphore; void uxchain_rwsem_down(struct rw_semaphore *a){} void uxchain_rwsem_up(struct rw_semaphore *a){} void uxchain_rwsem_wake(struct task_struct *a,struct rw_semaphore *b){}\n')
 except OSError: pass
