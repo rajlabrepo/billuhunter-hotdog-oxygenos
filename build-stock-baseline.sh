@@ -190,7 +190,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nint get_boot_mode(void){return 0;} bool qpnp_is_power_off_charging(void){return false;} bool qpnp_is_charger_reboot(void){return false;} unsigned int get_project(void){return 0;} unsigned const char *get_PCB_Version(void){return 0;} int get_eng_version(void){return 0;} bool is_confidential(void){return true;} int oplus_daily_build(void){return 0;} void pmicwd_init(struct platform_device *a,struct qpnp_pon *b,bool c){} void kpdpwr_init(struct qpnp_pon *a,bool b){} struct qpnp_pon *sys_reset_dev; void black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void oplus_set_pmicWd_state(int a){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void binder_set_inherit_ux(struct task_struct *a){} void binder_unset_inherit_ux(struct task_struct *a){} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void binder_set_inherit_ux(struct task_struct *a){} void binder_unset_inherit_ux(struct task_struct *a){} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -688,6 +688,19 @@ cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/Makefile" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/Kconfig" drivers/soc/oplus/system/feedback/Kconfig || die "feedback Kconfig copy failed"
 cp "$WORK/donor-xtended/include/soc/oplus/system/kernel_fb.h" include/soc/oplus/system/kernel_fb.h || die "kernel_fb.h copy failed"
+# Boot/project/pmicwd layer (both final approval 2026-12-25): same Xtended pin.
+# Stock boot_mode.c wired as-is; Xtended force_shutdown proc stripped, not shipped.
+say "Boot/project/pmicwd layer: copying donor files"
+mkdir -p drivers/soc/oplus/system/oplus_project/qcom drivers/soc/oplus/system/qcom_pmicwd
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/oplus_project/qcom/oplus_project.c" drivers/soc/oplus/system/oplus_project/qcom/oplus_project.c || die "oplus_project.c copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/oplus_project/Kconfig" drivers/soc/oplus/system/oplus_project/Kconfig || die "oplus_project Kconfig copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c" drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c || die "qcom_pmicwd.c copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c" drivers/soc/oplus/system/qcom_pwkpwr.c || die "qcom_pwkpwr.c copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/Makefile" drivers/soc/oplus/system/qcom_pmicwd/Makefile || die "qcom_pmicwd Makefile copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/Kconfig" drivers/soc/oplus/system/qcom_pmicwd/Kconfig || die "qcom_pmicwd Kconfig copy failed"
+cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project.h" include/soc/oplus/system/oplus_project.h || die "system oplus_project.h copy failed"
+cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project_data_ocdt.h" include/soc/oplus/system/oplus_project_data_ocdt.h || die "ocdt header copy failed"
+cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project_oldcdt.h" include/soc/oplus/system/oplus_project_oldcdt.h || die "oldcdt header copy failed"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -695,15 +708,53 @@ old="/*\nint kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\tretu
 new="int kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}\nEXPORT_SYMBOL(kevent_send_to_user);"
 assert t.count(old)==1, "kevent wrapper anchor count != 1"
 f.write_text(t.replace(old,new))
-pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\n')
-pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n')
+pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\nobj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += oplus_project/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_PMICWD) += qcom_pmicwd/\n')
+pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n')
 print('kevent wrapper uncommented, system wiring written')
 PYEOF
+python3 - <<'PYEOF2'
+import pathlib, re
+# strip Xtended force_shutdown proc (not stock behaviour, must not ship)
+f=pathlib.Path('drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c'); t=f.read_text()
+t2,n=re.subn(r'#define  OPLUS_KE_PROC_ENTRY.*?OPLUS_KE_FILE_OPS\(force_shutdown\);\n','',t,flags=re.S)
+assert n==1, "force_shutdown block anchor != 1"
+old='\toplus_ke_proc_dir = proc_mkdir("oplus_ke", NULL);\n\tif (oplus_ke_proc_dir == NULL) {\n\t\tpr_info("oplus_ke proc_mkdir failed\\n");\n\t}\n\n\tOPLUS_KE_PROC_ENTRY(force_shutdown, force_shutdown, 0600);\n\n'
+assert t2.count(old)==1, "force_shutdown init anchor != 1"
+t2=t2.replace(old,'')
+assert 'force_shutdown' not in t2 and 'oplus_ke' not in t2
+f.write_text(t2)
+# oplus_project Makefile: single qcom line (no gki/mtk select)
+pathlib.Path('drivers/soc/oplus/system/oplus_project/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += qcom/oplus_project.o\n')
+# stock boot_mode wiring: parent descend + drop missing oplus_project.o
+mf=pathlib.Path('drivers/soc/oplus/Makefile'); mt=mf.read_text()
+assert 'project_info/' not in mt
+mf.write_text(mt+'\nobj-$(CONFIG_OPLUS_COMMON_SOFT) += project_info/\n')
+pathlib.Path('drivers/soc/oplus/project_info/Makefile').write_text('obj-$(CONFIG_OPLUS_COMMON_SOFT) += boot_mode.o\n')
+# header type fix: real get_PCB_Version/get_eng_version return unsigned int
+h=pathlib.Path('include/soc/oplus/oplus_project.h'); ht=h.read_text()
+assert ht.count('unsigned const char * get_PCB_Version(void);')==1
+assert ht.count('unsigned const char * get_PCB_Version(void) { return NULL;}')==1
+ht=ht.replace('unsigned const char * get_PCB_Version(void);','unsigned int get_PCB_Version(void);')
+ht=ht.replace('unsigned const char * get_PCB_Version(void) { return NULL;}','unsigned int get_PCB_Version(void) { return 0;}')
+assert ht.count('int get_eng_version(void);')==1 and ht.count('int get_eng_version(void) { return 0;}')==1
+ht=ht.replace('int get_eng_version(void);','unsigned int get_eng_version(void);')
+ht=ht.replace('int get_eng_version(void) { return 0;}','unsigned int get_eng_version(void) { return 0;}')
+assert ht.count('bool is_confidential(void);')==1
+ht=ht.replace('bool is_confidential(void);','bool is_confidential(void);\nunsigned int is_project(int project);\nbool oplus_daily_build(void);\nint get_Operator_Version(void);')
+h.write_text(ht)
+# charger strcmp callers followed the wrong header; T0 == HW_VERSION__11 == 11
+c=pathlib.Path('drivers/power/oplus/charger_ic/oplus_battery_msm7250_Q.c'); ct=c.read_text()
+assert ct.count('strcmp("T0",get_PCB_Version()) == 0')==2, ct.count('strcmp("T0",get_PCB_Version()) == 0')
+c.write_text(ct.replace('strcmp("T0",get_PCB_Version()) == 0','get_PCB_Version() == 11 /* HW_VERSION__11 = T0 */'))
+print('boot/project/pmicwd wiring + header fix done, force_shutdown stripped')
+PYEOF2
 grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kevent wrapper missing after uncomment"
 grep -q "kernel_fb.o" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile wiring missing"
 echo "CONFIG_OPLUS_SYSTEM_KERNEL=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_OPLUS_FEATURE_FEEDBACK=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
-say "Kevent layer: files + wiring + config done"
+echo "CONFIG_OPLUS_FEATURE_OPROJECT=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_OPLUS_FEATURE_QCOM_PMICWD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "Kevent + boot/project/pmicwd layers: files + wiring + config done"
 echo "CONFIG_KSU=y"
 echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 
@@ -711,6 +762,11 @@ make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
 grep -q "^CONFIG_OPLUS_FEATURE_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_FEEDBACK not set in final .config"
 grep "^CONFIG_OPLUS_FEATURE_FEEDBACK=" "$WORK/out-obj/.config"
+grep -q "^CONFIG_OPLUS_COMMON_SOFT=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_COMMON_SOFT not set in final .config"
+grep -q "^CONFIG_OPLUS_FEATURE_OPROJECT=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_OPROJECT not set in final .config"
+grep "^CONFIG_OPLUS_FEATURE_OPROJECT=" "$WORK/out-obj/.config"
+grep -q "^CONFIG_OPLUS_FEATURE_QCOM_PMICWD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_QCOM_PMICWD not set in final .config"
+grep "^CONFIG_OPLUS_FEATURE_QCOM_PMICWD=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
@@ -743,7 +799,7 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} const struct dev_pm_ops qpnp_pm_ops; int get_Operator_Version(void){return 0;} bool is_project(int a){return false;} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} struct task_struct; void sched_assist_target_comm(struct task_struct *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} struct task_struct; void sched_assist_target_comm(struct task_struct *a){} const struct file_operations proc_ux_state_operations; const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
     t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} void dequeue_ux_thread(void *a,void *b){} void drop_ux_task_cpus(void *a){} void enqueue_ux_thread(void *a,void *b){} int find_ux_task_cpu(void *a){return 0;} void init_task_ux_info(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_heavy_ux_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} void mutex_list_add(void *a,void *b){} void mutex_set_inherit_ux(void *a){} void mutex_unset_inherit_ux(void *a){} bool oplus_root_check_succ(void){return false;} void oplus_root_reboot(void){} void page_to_flc(void *a){} void *pick_ux_thread(void *a){return 0;} void place_entity_adjust_ux_task(void *a,void *b){} const struct file_operations proc_free_area_fops; void rwsem_list_add(void *a,void *b){} void rwsem_set_inherit_ux(void *a){} void rwsem_unset_inherit_ux(void *a){} unsigned long long sched_assist_input_boost_duration; bool sched_assist_scene(int a){return false;} bool sched_assist_task_misfit(void *a){return false;} void set_ux_task_cpu_common_by_prio(void *a,int b){} void set_ux_task_to_prefer_cpu(void *a,int b){} bool should_ux_preempt_wakeup(void *a,void *b){return false;} bool should_ux_task_skip_cpu(void *a,int b){return false;} bool should_ux_task_skip_further_check(void *a){return false;} int sysctl_input_boost_enabled; int sysctl_sched_assist_scene_handler(struct ctl_table *a,int b,void *c,size_t *d,long long *e){return 0;} bool test_task_ux(void *a){return false;} void update_ux_sched_cputopo(void){} void ux_init_cpu_data(int a){} void ux_init_rq_data(void *a){} bool ux_skip_sync_wakeup(void *a){return false;} struct rw_semaphore; void uxchain_rwsem_down(struct rw_semaphore *a){} void uxchain_rwsem_up(struct rw_semaphore *a){} void uxchain_rwsem_wake(struct task_struct *a,struct rw_semaphore *b){}\n')
 except OSError: pass
