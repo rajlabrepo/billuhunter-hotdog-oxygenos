@@ -21,13 +21,28 @@ jobs:
           sudo apt-get install -y git python3 bc flex bison perl make tar xz-utils curl dpkg-dev libssl-dev libelf-dev ccache
           df -h /
 
+      # Rolling cache: run_id in the key so every run saves its updated
+      # cache (actions/cache entries are immutable); restore-keys pulls
+      # the most recent previous cache. v2: v1 entries were empty
+      # because CC had no ccache wrapper (fixed in build script).
       - name: Restore ccache (baseline key)
-        uses: actions/cache@v4
+        id: ccache-restore
+        uses: actions/cache/restore@v4
         with:
           path: ~/nethunter-oxygenos-baseline/ccache
-          key: stock-baseline-ccache-${{ hashFiles('build-stock-baseline.sh') }}
+          key: stock-baseline-ccache-v2-${{ github.run_id }}
           restore-keys: |
-            stock-baseline-ccache-
+            stock-baseline-ccache-v2-
+
+      # Pinned toolchain tree: script skips the bundle download when
+      # clang is already present and re-verifies exact versions, so a
+      # stale cache cannot change the compiler.
+      - name: Restore pinned toolchain
+        id: toolchain-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nethunter-oxygenos-baseline/toolchain
+          key: toolchain-clang18-gcc13-2f2793742c7d1d51-v1
 
       - name: Build stock baseline
         env:
@@ -39,6 +54,20 @@ jobs:
           echo "ccache size after build:"
           du -sh "$CCACHE_DIR" || true
           ccache -s || true
+
+      - name: Save ccache
+        if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nethunter-oxygenos-baseline/ccache
+          key: stock-baseline-ccache-v2-${{ github.run_id }}
+
+      - name: Save pinned toolchain
+        if: always() && steps.toolchain-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nethunter-oxygenos-baseline/toolchain
+          key: toolchain-clang18-gcc13-2f2793742c7d1d51-v1
 
       - name: Upload baseline output
         if: always()

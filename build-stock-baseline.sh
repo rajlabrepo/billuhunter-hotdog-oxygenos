@@ -738,7 +738,7 @@ grep -q "^bool is_special_entry" kernel/sched_assist/sched_assist_common.c || di
 say "Sched-assist layer: 17 files x2 + wiring asserts done"
 
 # MM FLC / reserve-area / process-reclaim layer (both final approval pending):
-# nine Xtended donor files at same pin into pristine broken-symlink paths.
+# ten Xtended donor files at same pin into pristine broken-symlink paths.
 # rm -f first: cp onto broken symlink follows into nonexistent vendor target.
 say "MM FLC layer: copying donor files"
 test "$(git -C "$WORK/donor-xtended" rev-parse HEAD)" = "f9f6ac303a0ab0bafba9b57372b7b1df8b386f04" || die "xtended pin drift"
@@ -751,6 +751,7 @@ for spec in \
   "mm/process_mm_reclaim_weak.c 235 e072c5c65a4498e21b076421c70d03079e61b23f" \
   "include/linux/process_mm_reclaim.h 1402 c86e26479dd724548a8668a64b785399cf5aa648" \
   "fs/proc/va_feature_node.h 2374 998ac6b7996b592e434f1e09cf7b8b244786356c" \
+  "arch/arm64/mm/arch_mmap.h 1503 322f401d2da5f2f2cc2e6085070a1e8c6e4a35d0" \
   "drivers/gpu/msm/kgsl_reserve.h 1321 24dbdbb0b6287ae8d4ce4a8f1aac04e545d8a566"; do
   set -- $spec
   test "$(git -C "$WORK/donor-xtended" rev-parse "HEAD:$1")" = "$3" || die "MM donor blob mismatch: $1"
@@ -766,6 +767,8 @@ grep -q "get_unmmaped_area_from_anti_fragment" mm/reserve_area.c || die "reserve
 grep -q "GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT" include/linux/reserve_area.h || die "reserve macro donor missing"
 grep -q "is_reclaim_should_cancel" mm/process_mm_reclaim.c || die "is_reclaim_should_cancel donor missing"
 grep -q "proc_va_feature_operations" fs/proc/va_feature_node.h || die "proc_va_feature_operations donor missing"
+grep -q "special_arch_pick_mmap_layout" arch/arm64/mm/arch_mmap.h || die "arch_mmap donor missing"
+grep -q "special_arch_pick_mmap_layout" fs/proc/va_feature_node.h || die "va_feature caller missing"
 grep -q "kgsl_get_unmmaped_area_from_anti_fragment" drivers/gpu/msm/kgsl_reserve.h || die "kgsl reserve donor missing"
 [ "$(grep -c 'process_mm_reclaim\.o' mm/Makefile)" = 1 ] || die "mm Makefile process_mm_reclaim.o count != 1"
 [ "$(grep -c 'multi_freearea\.o' mm/Makefile)" = 1 ] || die "mm Makefile multi_freearea.o count != 1"
@@ -774,7 +777,7 @@ for m in OPLUS_FEATURE_MULTI_FREEAREA OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY OPLUS
   [ "$(grep -c "^#define $m " include/linux/oplus_baseline_compat.h)" = 1 ] || die "compat macro $m count != 1"
 done
 ! grep -q "OPLUS_FEATURE_MODEM_MINIDUMP\|OPLUS_FEATURE_SSR\|OPLUS_FEATURE_SECURE_GUARD\|OPLUS_FEATURE_ROOT_CHECK" include/linux/oplus_baseline_compat.h || die "excluded vendor macro defined in compat"
-say "MM FLC layer: 9 donor files + wiring asserts done"
+say "MM FLC layer: 10 donor files + wiring asserts done"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -1124,8 +1127,27 @@ grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
 sed -i 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$WORK/out-obj/.config" || true
+# ccache: compiler cache so unchanged files are not recompiled on the
+# next build (same pattern as build-oxygenos.sh / crDroid script).
+# Without the ccache wrapper in CC the restored cache folder stays
+# empty (proven 2026-12-25: GitHub cache entry was 294 bytes) and
+# every build recompiles the whole kernel from scratch.
+export CCACHE_DIR="${CCACHE_DIR:-$WORK/ccache}"
+export CCACHE_BASEDIR="$WORK"
+export CCACHE_SLOPPINESS="time_macros,file_macro"
+mkdir -p "$CCACHE_DIR"
+if command -v ccache >/dev/null 2>&1; then
+  CC_USE="ccache $TC/usr/lib/llvm-18/bin/clang"
+  ccache -M 6G || true
+  ccache -z || true
+  say "ccache found - compiler cache enabled at $CCACHE_DIR"
+  ccache -s || true
+else
+  CC_USE="$TC/usr/lib/llvm-18/bin/clang"
+  say "ccache not installed - building without compiler cache"
+fi
 make -k -j"$(nproc)" O="$WORK/out-obj" LDFLAGS_vmlinux=--error-limit=0 \
-  CC="$TC/usr/lib/llvm-18/bin/clang" \
+  CC="$CC_USE" \
   LD="$TC/usr/lib/llvm-18/bin/ld.lld" \
   AR="$TC/usr/lib/llvm-18/bin/llvm-ar" \
   NM="$TC/usr/lib/llvm-18/bin/llvm-nm" \
