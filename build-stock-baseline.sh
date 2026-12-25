@@ -610,7 +610,7 @@ extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval);
 #endif
 """
-    a='static int __do_execve_file(int fd, struct filename *filename,'
+    a='static int do_execveat_common(int fd, struct filename *filename,'
     if a not in t: sys.exit('ANCHOR MISSING exec do_execve')
     t=t.replace(a,ext+a,1)
     a2='\tint retval;\n\n\tif (IS_ERR(filename))'
