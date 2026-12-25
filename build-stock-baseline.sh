@@ -1382,7 +1382,7 @@ grep -q '^CONFIG_QCA_CLD_WLAN_PROFILE="default"' "$WORK/qcacld-out/.config" || d
 find "$WORK/qcacld-src/drivers/staging/qcacld-3.0" \
   "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn" \
   "$WORK/qcacld-src/drivers/staging/fw-api" \
-  -type d \( -name inc -o -name src \) 2>/dev/null | sort | sed 's/^/-I/' > "$WORK/qcacld-inc.rsp"
+  -name '*.h' -printf '%h\n' 2>/dev/null | sort -u | sed 's/^/-I/' > "$WORK/qcacld-inc.rsp"
 [ -s "$WORK/qcacld-inc.rsp" ] || die "QCACLD inc dirs not found"
 say "Route B: QCACLD inc dirs $(wc -l < "$WORK/qcacld-inc.rsp")"
 QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
