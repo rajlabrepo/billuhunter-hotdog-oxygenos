@@ -153,13 +153,6 @@ for f,old,new in [
     try:
         t=open(f).read(); open(f,'w').write(t.replace(old,new))
     except OSError: pass
-# boot_mode SILENCE/SAU append enum values via compat defines file-local in users
-for f in ['drivers/gpu/drm/msm/oplus/oplus_dsi_support.c','drivers/misc/motor.c']:
-    try:
-        t=open(f).read()
-        if 'MSM_BOOT_MODE__SILENCE' not in t.splitlines()[0]:
-            open(f,'w').write('#define MSM_BOOT_MODE__SILENCE 100\n#define MSM_BOOT_MODE__SAU 101\n'+t)
-    except OSError: pass
 # smb5 enum include
 try:
     t=open('drivers/power/supply/qcom/smb5-lib.h').read()
@@ -706,6 +699,8 @@ cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project_oldcdt.h" include
 cp "$WORK/donor-xtended/include/soc/oplus/system/boot_mode.h" include/soc/oplus/system/boot_mode.h || die "system boot_mode.h copy failed"
 grep -q "MSM_BOOT_MODE__SILENCE" include/soc/oplus/system/boot_mode.h || die "boot_mode enum incomplete"
 grep -q "extern int get_boot_mode" include/soc/oplus/system/boot_mode.h || die "get_boot_mode decl wrong"
+! grep -q '#define MSM_BOOT_MODE__' drivers/gpu/drm/msm/oplus/oplus_dsi_support.c drivers/misc/motor.c || die "stale boot_mode defines present"
+grep -q "MSM_BOOT_MODE__SAU" include/soc/oplus/system/boot_mode.h || die "boot_mode SAU missing"
 test -s drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c || die "qcom_pmicwd.c missing"
 test -s drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c || die "qcom_pwkpwr.c missing"
 rm -f kernel/irq/soc/oplus/system/oplus_project.h
