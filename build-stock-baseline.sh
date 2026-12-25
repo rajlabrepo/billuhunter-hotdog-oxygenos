@@ -1169,6 +1169,19 @@ grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
 grep -q "^CONFIG_MODVERSIONS=y" "$WORK/out-obj/.config" || die "CONFIG_MODVERSIONS not set before make (Route A1-prime)"
+# Route B: QCACLD wlan.ko references get_task_cred, kernel/cred.c does
+# not export it (proven crDroid script stage 7 fix). Export, fail-hard.
+if ! grep -q "EXPORT_SYMBOL(get_task_cred)" kernel/cred.c; then
+python3 - <<'PYEOF'
+import pathlib
+f = pathlib.Path('kernel/cred.c'); t = f.read_text()
+old = "\treturn cred;\n}\n\n/*\n * Allocate blank credentials"
+assert t.count(old) == 1, "get_task_cred anchor count != 1"
+f.write_text(t.replace(old, "\treturn cred;\n}\nEXPORT_SYMBOL(get_task_cred);\n\n/*\n * Allocate blank credentials", 1))
+PYEOF
+fi
+grep -q "EXPORT_SYMBOL(get_task_cred)" kernel/cred.c || die "get_task_cred export missing"
+say "Route B: get_task_cred export OK"
 # ccache: compiler cache so unchanged files are not recompiled on the
 # next build (same pattern as build-oxygenos.sh / crDroid script).
 # Without the ccache wrapper in CC the restored cache folder stays
@@ -1319,6 +1332,60 @@ for s in create_kmalloc_debug create_vmalloc_debug kmalloc_debug_caches kmalloc_
 done
 grep -qFx "# unique vermagic count=$ko_count vermagic=4.14.180-perf+ SMP preempt mod_unload modversions aarch64" "$WORK/out/abi/modinfo.txt" || die "unique vermagic != stock vendor32 vermagic"
 say "Route A1-prime ABI asserts OK: CRC nonzero, 7 memleak exports, vermagic stock-equal"
+# Route B (both final approval 2026-12-25): rebuilt QCACLD-3.0 wlan.ko
+# against this kernel. Stock QCACLD CRC mismatch 197/415 + signature,
+# so stock driver cannot load. Proven crDroid stage-7 method, V0lk3n
+# overlay bundle pinned by commit + sha256. Packaging/bind-mount later.
+[ "$RC" -eq 0 ] || die "main make failed, QCACLD stage skipped"
+say "Route B: fetching QCACLD vendor bundle"
+curl -fL --retry 3 -o "$WORK/vendor-drivers.tar.xz" \
+  "https://raw.githubusercontent.com/rajlabrepo/billuhunter-hotdog-build/4568914fe625ffb16990dc5a09791cf9ec8c8578/vendor-drivers.tar.xz" \
+  || die "vendor bundle download failed"
+echo "c7d155bd4926be32d12fd2b3dd809c0a6e3306d21045c63e29915d1a2415cf1c  $WORK/vendor-drivers.tar.xz" | sha256sum -c - \
+  || die "vendor bundle SHA256 mismatch"
+rm -rf "$WORK/vendor-qcacld"; mkdir -p "$WORK/vendor-qcacld"
+tar --no-same-owner -xJf "$WORK/vendor-drivers.tar.xz" -C "$WORK/vendor-qcacld" || die "vendor bundle extract failed"
+[ -d "$WORK/vendor-qcacld/qcacld-3.0" ] || die "qcacld-3.0 missing in bundle"
+[ -d "$WORK/vendor-qcacld/qca-wifi-host-cmn" ] || die "qca-wifi-host-cmn missing in bundle"
+rm -rf "$WORK/qcacld-src" "$WORK/qcacld-out"; mkdir -p "$WORK/qcacld-src" "$WORK/qcacld-out"
+tar --exclude=.git -cf - . | tar --no-same-owner -xf - -C "$WORK/qcacld-src" || die "kernel tree copy for QCACLD failed"
+mkdir -p "$WORK/qcacld-src/drivers/staging/qcacld-3.0" "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn"
+cp -a "$WORK/vendor-qcacld/qcacld-3.0/." "$WORK/qcacld-src/drivers/staging/qcacld-3.0/"
+cp -a "$WORK/vendor-qcacld/qca-wifi-host-cmn/." "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn/"
+if [ ! -d "$WORK/qcacld-src/drivers/staging/fw-api" ]; then
+  cp -a "$WORK/vendor-qcacld/fw-api" "$WORK/qcacld-src/drivers/staging/fw-api" || die "fw-api fill failed"
+  say "Route B: fw-api filled from bundle"
+fi
+if ! grep -qE '^[[:space:]]+\$\(HDD_INC\) \\$' "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild"; then
+  sed -i '/^INCS := -I \$(srctree)\/$(WLAN_ROOT)\/inc \\$/a\ \t\t$(HDD_INC) \\' \
+    "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild"
+  sed -i '/^ \t\t\$(HDD_INC) \\$/a\ \t\t$(WMA_INC) \\' \
+    "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild"
+fi
+grep -q 'HDD_INC' "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild" || die "HDD_INC fix missing"
+sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$WORK/qcacld-src/Makefile"
+cp "$WORK/out-obj/.config" "$WORK/qcacld-out/.config"
+cp "$WORK/out-obj/Module.symvers" "$WORK/qcacld-out/Module.symvers"
+QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
+  CC="$CC_USE" LD="$TC/usr/lib/llvm-18/bin/ld.lld"
+  AR="$TC/usr/lib/llvm-18/bin/llvm-ar" NM="$TC/usr/lib/llvm-18/bin/llvm-nm"
+  OBJCOPY="$TC/usr/lib/llvm-18/bin/llvm-objcopy"
+  OBJDUMP="$TC/usr/lib/llvm-18/bin/llvm-objdump"
+  STRIP="$TC/usr/lib/llvm-18/bin/llvm-strip"
+  CROSS_COMPILE="$TC/usr/bin/aarch64-linux-gnu-"
+  CROSS_COMPILE_ARM32="$TC/usr/bin/arm-linux-gnueabi-"
+  CLANG_TRIPLE=aarch64-linux-gnu-)
+"${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
+LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
+[ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
+[ "$LTO_JOBS" -gt 4 ] && LTO_JOBS=4
+[ "$LTO_JOBS" -lt 1 ] && LTO_JOBS=1
+say "Route B: QCACLD compile, ThinLTO jobs $LTO_JOBS"
+"${QMAKE[@]}" LDFLAGS_MODULE="--thinlto-jobs=$LTO_JOBS" -j"$(nproc)" M=drivers/staging/qcacld-3.0 modules \
+  || die "QCACLD wlan.ko compile failed"
+[ -f "$WORK/qcacld-out/drivers/staging/qcacld-3.0/wlan.ko" ] || die "wlan.ko output missing"
+cp "$WORK/qcacld-out/drivers/staging/qcacld-3.0/wlan.ko" "$WORK/out/qca_cld3_wlan.ko"
+say "Route B: qca_cld3_wlan.ko $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes sha256 $(sha256sum "$WORK/out/qca_cld3_wlan.ko" | cut -d' ' -f1)"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
