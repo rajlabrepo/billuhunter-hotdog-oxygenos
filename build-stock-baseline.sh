@@ -902,6 +902,27 @@ PYEOF
 [ "$(grep -c '^module_init(' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr module_init count != 1"
 [ "$(grep -c '^module_exit(' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr module_exit count != 1"
 say "hid-qvr double-init fix asserts OK"
+# hid-trace tracepoint export fix (both-Muse final approval 2026-12-25, Option A):
+# Makefile:128 obj-$(CONFIG_HID_QVR) += hid-qvr.o hid-trace.o; stock =y resolves
+# tracepoint in vmlinux, fragment =m makes two modules and hid-trace.c defines
+# __tracepoint_qvr_recv_sensor without exporting it -> modpost undefined.
+# Append EXPORT_TRACEPOINT_SYMBOL_GPL, keep fragment exact and both .ko in union.
+python3 - <<'PYEOF'
+import sys
+p='drivers/hid/hid-trace.c'
+s=open(p).read()
+anchor='#include "hid-trace.h"'
+if s.count(anchor)!=1:
+    sys.exit(f"hid-trace anchor count {s.count(anchor)} != 1")
+exp='EXPORT_TRACEPOINT_SYMBOL_GPL(qvr_recv_sensor);'
+if exp not in s:
+    s=s.rstrip('\n')+'\n'+exp+'\n'
+    open(p,'w').write(s)
+print("[baseline] hid-trace tracepoint export added")
+PYEOF
+[ "$(grep -c 'EXPORT_TRACEPOINT_SYMBOL_GPL(qvr_recv_sensor);' drivers/hid/hid-trace.c)" = 1 ] || die "hid-trace export count != 1"
+[ "$(grep -c '#include "hid-trace.h"' drivers/hid/hid-trace.c)" = 1 ] || die "hid-trace include count != 1"
+say "hid-trace tracepoint export fix asserts OK"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
 grep -q "^CONFIG_OPLUS_FEATURE_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_FEEDBACK not set in final .config"
 grep "^CONFIG_OPLUS_FEATURE_FEEDBACK=" "$WORK/out-obj/.config"
