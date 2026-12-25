@@ -688,6 +688,11 @@ git clone -q --filter=blob:none https://github.com/Xtended-Devices/kernel_oneplu
 git -C "$WORK/donor-xtended" fetch -q --depth=1 origin f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended pin fetch failed"
 git -C "$WORK/donor-xtended" checkout -q f9f6ac303a0ab0bafba9b57372b7b1df8b386f04 || die "xtended checkout failed"
 say "xtended HEAD: $(git -C "$WORK/donor-xtended" rev-parse HEAD)"
+# Vendor feature layer: donor soc/oplus tree first, later layers re-apply
+# their fixes on top (kevent/boot/project/pmicwd asserts stay after this).
+[ -d "$WORK/donor-xtended/drivers/soc/oplus" ] || die "donor soc/oplus missing"
+cp -r "$WORK/donor-xtended/drivers/soc/oplus/." drivers/soc/oplus/ || die "soc/oplus copy failed"
+say "Vendor soc/oplus donor tree copied"
 mkdir -p drivers/soc/oplus/system/feedback include/soc/oplus/system
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/kernel_fb.c" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kernel_fb.c copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h" drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h || die "fb_guard header copy failed"
@@ -1012,6 +1017,17 @@ for cfg in CONFIG_F2FS_FS CONFIG_F2FS_STAT_FS CONFIG_F2FS_FS_XATTR \
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
 say "Storage layer: exfat donor + f2fs on, of2fs deferred"
+for cfg in CONFIG_OPLUS_FEATURE_ACM CONFIG_OPLUS_FEATURE_ACM_LOGGING \
+  CONFIG_OPLUS_FEATURE_DEATH_HEALER CONFIG_OPLUS_FEATURE_HUNG_TASK_ENHANCE \
+  CONFIG_OPLUS_FEATURE_LOWMEM_DBG CONFIG_OPLUS_FEATURE_MM_FEEDBACK \
+  CONFIG_OPLUS_FEATURE_PHOENIX CONFIG_OPLUS_FEATURE_PMIC_MONITOR \
+  CONFIG_OPLUS_FEATURE_PROJECTINFO CONFIG_OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE \
+  CONFIG_OPLUS_FEATURE_RECORD_MDMRST CONFIG_OPLUS_FEATURE_SELINUX_CONTROL_LOG \
+  CONFIG_OPLUS_FEATURE_SENSOR_CFG CONFIG_OPLUS_FEATURE_SHUTDOWN_DETECT \
+  CONFIG_OPLUS_FEATURE_THEIA; do
+  echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+done
+say "Vendor feature configs appended"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
