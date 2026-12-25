@@ -1377,6 +1377,14 @@ cp "$WORK/out-obj/Module.symvers" "$WORK/qcacld-out/Module.symvers"
 printf 'CONFIG_QCA_CLD_WLAN=m\nCONFIG_QCA_CLD_WLAN_PROFILE="default"\n' >> "$WORK/qcacld-out/.config"
 grep -q "^CONFIG_QCA_CLD_WLAN=m" "$WORK/qcacld-out/.config" || die "CONFIG_QCA_CLD_WLAN=m missing"
 grep -q '^CONFIG_QCA_CLD_WLAN_PROFILE="default"' "$WORK/qcacld-out/.config" || die "QCA_CLD profile missing"
+# All inc dirs at once: piecemeal header fixes burned builds
+# (51804720060, 51806695755, 51808385515).
+QINC=$(find "$WORK/qcacld-src/drivers/staging/qcacld-3.0" \
+  "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn" \
+  "$WORK/qcacld-src/drivers/staging/fw-api" \
+  -type d -name inc 2>/dev/null | sort | sed 's/^/-I/' | tr '\n' ' ')
+[ -n "$QINC" ] || die "QCACLD inc dirs not found"
+say "Route B: QCACLD inc dirs $(echo "$QINC" | wc -w)"
 QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CC="$CC_USE" LD="$TC/usr/lib/llvm-18/bin/ld.lld"
   AR="$TC/usr/lib/llvm-18/bin/llvm-ar" NM="$TC/usr/lib/llvm-18/bin/llvm-nm"
@@ -1389,7 +1397,7 @@ QMAKE=(make -C "$WORK/qcacld-src" O="$WORK/qcacld-out"
   CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default
   WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn
   MODNAME=wlan WLAN_PROFILE=default
-  KCFLAGS="-Wno-error=gnu-variable-sized-type-not-at-end -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/inc -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/inc -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/os_if/sync/inc -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/mac/src/sys/common/inc -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/wma/inc")
+  KCFLAGS="-Wno-error=gnu-variable-sized-type-not-at-end $QINC -I$WORK/qcacld-src/drivers/staging/qcacld-3.0/core/hdd/src")
 "${QMAKE[@]}" -j"$(nproc)" prepare scripts || die "QCACLD prepare failed"
 LTO_JOBS=$(awk '/MemTotal/ {print int($2/2097152)}' /proc/meminfo)
 [ "$LTO_JOBS" -gt "$(nproc)" ] && LTO_JOBS=$(nproc)
