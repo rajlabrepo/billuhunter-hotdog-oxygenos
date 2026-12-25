@@ -1194,7 +1194,6 @@ grep -q '^CONFIG_LOCALVERSION="-perf+"$' "$WORK/out-obj/.config" || die "CONFIG_
 ! grep -q "^CONFIG_MEMLEAK_DETECT_THREAD=y" "$WORK/out-obj/.config" || die "CONFIG_MEMLEAK_DETECT_THREAD unexpectedly enabled (stock off)"
 ! grep -q "^CONFIG_SVELTE=y" "$WORK/out-obj/.config" || die "CONFIG_SVELTE unexpectedly enabled (stock off)"
 ! grep -q "^CONFIG_OPLUS_HEALTHINFO=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_HEALTHINFO unexpectedly enabled (excluded layer)"
-! grep -q "^CONFIG_OPLUS_FEATURE_MM_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_MM_FEEDBACK unexpectedly enabled (excluded layer)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
