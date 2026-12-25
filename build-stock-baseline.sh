@@ -693,6 +693,11 @@ say "xtended HEAD: $(git -C "$WORK/donor-xtended" rev-parse HEAD)"
 [ -d "$WORK/donor-xtended/drivers/soc/oplus" ] || die "donor soc/oplus missing"
 cp -r "$WORK/donor-xtended/drivers/soc/oplus/." drivers/soc/oplus/ || die "soc/oplus copy failed"
 say "Vendor soc/oplus donor tree copied"
+for kc in drivers/soc/oplus/*/Kconfig drivers/soc/oplus/*/*/Kconfig; do
+  [ -f "$kc" ] || continue
+  grep -q "source \"$kc\"" drivers/soc/Kconfig || echo "source \"$kc\"" >> drivers/soc/Kconfig
+done
+say "Vendor sub-Kconfig wiring done"
 mkdir -p drivers/soc/oplus/system/feedback include/soc/oplus/system
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/kernel_fb.c" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kernel_fb.c copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h" drivers/soc/oplus/system/feedback/oplus_fb_guard_netlink.h || die "fb_guard header copy failed"
