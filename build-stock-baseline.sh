@@ -842,6 +842,58 @@ done
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
 say "NetHunter config layer merged + olddefconfig + audit done"
+# hid-qvr double-init fix (both-Muse final approval 2026-12-25, Option B):
+# stock hid-qvr.c has module_hid_driver (639) AND explicit module_init/exit
+# (699-700); =y compiles, =m (fragment downgrade) redefines init_module.
+# Merge into single init/exit, keep fragment exact, chrdev interface kept.
+python3 - <<'PYEOF'
+import sys
+p='drivers/hid/hid-qvr.c'
+s=open(p).read()
+def rep(old,new):
+    global s
+    if s.count(old)!=1:
+        sys.exit(f"hid-qvr anchor count {s.count(old)} != 1: {old[:60]!r}")
+    s=s.replace(old,new)
+rep("module_hid_driver(qvr_external_sensor_driver);\n","")
+rep("""	if (sensor->dev == NULL) {
+		class_destroy(sensor->class);
+		cdev_del(&sensor->cdev);
+		unregister_chrdev_region(sensor->dev_no, 1);
+		return -ret;
+	}
+	return ret;
+}""","""	if (sensor->dev == NULL) {
+		class_destroy(sensor->class);
+		cdev_del(&sensor->cdev);
+		unregister_chrdev_region(sensor->dev_no, 1);
+		return -ret;
+	}
+	ret = hid_register_driver(&qvr_external_sensor_driver);
+	if (ret) {
+		device_destroy(sensor->class, MKDEV(MAJOR(sensor->dev_no), 0));
+		class_destroy(sensor->class);
+		cdev_del(&sensor->cdev);
+		unregister_chrdev_region(sensor->dev_no, 1);
+		return ret;
+	}
+	return ret;
+}""")
+rep("""	struct qvr_external_sensor *sensor = &qvr_external_sensor;
+
+	device_destroy(sensor->class, MKDEV(MAJOR(sensor->dev_no), 0));""","""	struct qvr_external_sensor *sensor = &qvr_external_sensor;
+
+	hid_unregister_driver(&qvr_external_sensor_driver);
+	device_destroy(sensor->class, MKDEV(MAJOR(sensor->dev_no), 0));""")
+open(p,'w').write(s)
+print("[baseline] hid-qvr double-init merged")
+PYEOF
+! grep -q "module_hid_driver" drivers/hid/hid-qvr.c || die "hid-qvr module_hid_driver still present"
+[ "$(grep -c 'hid_register_driver' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr hid_register_driver count != 1"
+[ "$(grep -c 'hid_unregister_driver' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr hid_unregister_driver count != 1"
+[ "$(grep -c '^module_init(' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr module_init count != 1"
+[ "$(grep -c '^module_exit(' drivers/hid/hid-qvr.c)" = 1 ] || die "hid-qvr module_exit count != 1"
+say "hid-qvr double-init fix asserts OK"
 grep -q "^CONFIG_KSU=y" "$WORK/out-obj/.config" || die "CONFIG_KSU not set in final .config"
 grep -q "^CONFIG_OPLUS_FEATURE_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_FEEDBACK not set in final .config"
 grep "^CONFIG_OPLUS_FEATURE_FEEDBACK=" "$WORK/out-obj/.config"
