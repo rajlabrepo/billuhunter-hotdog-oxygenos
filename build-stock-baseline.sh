@@ -184,7 +184,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */ __weak void register_cpu_contex(void){} __weak void acm_fuse_init_cache(void){} __weak void acm_fuse_free_cache(void){} __weak void monitor_acm2(void){} __weak void io_block_panic(void *a,int b){} __weak void io_check_hung_detection(void){} __weak int hung_long_and_fatal_signal_pending(void *a){return 0;}\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
