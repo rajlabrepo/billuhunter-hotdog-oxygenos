@@ -1171,9 +1171,105 @@ for img in Image Image.gz Image.gz-dtb; do
     say "OUTPUT MISSING: $img"
   fi
 done
-mkdir -p "$WORK/out/dtb" && find "$WORK/out-obj/arch/arm64/boot/dts" -name "*.dtb" -exec cp {} "$WORK/out/dtb/" \; 2>/dev/null || true
-ls "$WORK/out/dtb" > "$WORK/out/dtb-list.txt" 2>/dev/null || true
-say "dtb count: $(ls "$WORK/out/dtb" 2>/dev/null | wc -l)"
+# DTB deterministic selection: five project dirs build the same basename
+# sm8150-v2-mtp.dtb; copying all into one folder was a last-copy-wins race
+# (proven 2026-12-25: panel flipped SOFEF03F -> S6E3HC2 between builds).
+# Hotdog project is 19801 (only its overlay DTS include hotdog.dtsi,
+# oplus,dtsi_no=<19801>). Preserve all five named + manifest, alias 19801.
+mkdir -p "$WORK/out/dtb"
+: > "$WORK/out/dtb-manifest.tsv"
+for p in 18821 18857 18865 19801 19863; do
+  dtsrc="$WORK/out-obj/arch/arm64/boot/dts/$p/sm8150-v2-mtp.dtb"
+  [ -f "$dtsrc" ] || die "DTB missing for project $p: $dtsrc"
+  cp "$dtsrc" "$WORK/out/dtb/sm8150-v2-mtp-$p.dtb"
+  printf "%s\t%s\t%s\t%s\n" "$p" "sm8150-v2-mtp-$p.dtb" \
+    "$(stat -c%s "$WORK/out/dtb/sm8150-v2-mtp-$p.dtb")" \
+    "$(sha256sum "$WORK/out/dtb/sm8150-v2-mtp-$p.dtb" | cut -d' ' -f1)" \
+    >> "$WORK/out/dtb-manifest.tsv"
+done
+cp "$WORK/out/dtb/sm8150-v2-mtp-19801.dtb" "$WORK/out/dtb/sm8150-v2-mtp.dtb"
+[ "$(wc -l < "$WORK/out/dtb-manifest.tsv")" -eq 5 ] || die "dtb-manifest rows != 5"
+[ "$(ls "$WORK/out/dtb" | wc -l)" -eq 6 ] || die "artifact dtb files != 6"
+sel_sha="$(sha256sum "$WORK/out/dtb/sm8150-v2-mtp.dtb" | cut -d' ' -f1)"
+named_sha="$(awk -F'\t' '$1==19801{print $4}' "$WORK/out/dtb-manifest.tsv")"
+[ "$sel_sha" = "$named_sha" ] || die "selected DTB sha != project 19801 sha"
+grep -a -q "S6E3HC2" "$WORK/out/dtb/sm8150-v2-mtp.dtb" || die "selected DTB panel S6E3HC2 not found"
+! grep -a -q "SOFEF03F" "$WORK/out/dtb/sm8150-v2-mtp.dtb" || die "selected DTB has wrong panel SOFEF03F"
+! grep -a -q "S6E3FC2" "$WORK/out/dtb/sm8150-v2-mtp.dtb" || die "selected DTB has wrong panel S6E3FC2"
+ls "$WORK/out/dtb" | sort > "$WORK/out/dtb-list.txt"
+say "dtb selected project 19801 panel S6E3HC2 size $(stat -c%s "$WORK/out/dtb/sm8150-v2-mtp.dtb") sha256 $sel_sha"
+say "dtb count: $(ls "$WORK/out/dtb" | wc -l) (5 named projects + selected alias)"
+# ABI proof data (text only, no .ko binaries): exports/CRC/vermagic so
+# stock vendor modules can be compared locally. Kernel/config unchanged.
+mkdir -p "$WORK/out/abi"
+[ -s "$WORK/out-obj/Module.symvers" ] || die "Module.symvers missing or empty"
+cp "$WORK/out-obj/Module.symvers" "$WORK/out/abi/"
+for f in modules.builtin modules.order; do
+  [ -f "$WORK/out-obj/$f" ] || die "$f missing"
+  cp "$WORK/out-obj/$f" "$WORK/out/abi/"
+done
+: > "$WORK/out/abi/ko-inventory.tsv"
+find "$WORK/out-obj" -name '*.ko' | sort | while read -r ko; do
+  printf "%s\t%s\t%s\n" "${ko#$WORK/out-obj/}" "$(stat -c%s "$ko")" \
+    "$(sha256sum "$ko" | cut -d' ' -f1)" >> "$WORK/out/abi/ko-inventory.tsv"
+done
+ko_count="$(wc -l < "$WORK/out/abi/ko-inventory.tsv")"
+mod_count="$(tr -d ' ' < "$WORK/out/module-count.txt")"
+[ "$ko_count" -eq "$mod_count" ] || die "ko-inventory count $ko_count != module-count $mod_count"
+python3 - "$WORK/out-obj" "$WORK/out/abi/modinfo.txt" <<'PYEOF' || die "modinfo dump failed"
+import os, struct, sys
+root, out = sys.argv[1], sys.argv[2]
+def modinfo(path):
+    with open(path, 'rb') as fh:
+        data = fh.read()
+    if data[:4] != b'\x7fELF' or data[4] != 2:
+        return {}
+    shoff = struct.unpack_from('<Q', data, 0x28)[0]
+    shentsize, shnum, shstrndx = struct.unpack_from('<HHH', data, 0x3A)
+    secs = []
+    for i in range(shnum):
+        off = shoff + i * shentsize
+        name, _typ = struct.unpack_from('<II', data, off)
+        _flags, _addr, offset, size = struct.unpack_from('<QQQQ', data, off + 8)
+        secs.append((name, offset, size))
+    if shstrndx >= len(secs):
+        return {}
+    _n, stroff, strsize = secs[shstrndx]
+    strtab = data[stroff:stroff + strsize]
+    for name, offset, size in secs:
+        end = strtab.find(b'\x00', name)
+        if strtab[name:end] == b'.modinfo':
+            info = {}
+            for entry in data[offset:offset + size].split(b'\x00'):
+                if b'=' in entry:
+                    k, v = entry.split(b'=', 1)
+                    info[k.decode('utf-8', 'replace')] = v.decode('utf-8', 'replace')
+            return info
+    return {}
+kos = []
+for dirpath, _dirs, files in os.walk(root):
+    for fn in files:
+        if fn.endswith('.ko'):
+            kos.append(os.path.join(dirpath, fn))
+kos.sort()
+vermagics = {}
+with open(out, 'w') as fh:
+    for ko in kos:
+        info = modinfo(ko)
+        rel = os.path.relpath(ko, root)
+        fh.write("%s\tname=%s\tvermagic=%s\tdepends=%s\n" % (
+            rel, info.get('name', ''), info.get('vermagic', ''),
+            info.get('depends', '')))
+        vermagics[info.get('vermagic', '')] = vermagics.get(info.get('vermagic', ''), 0) + 1
+    for vm in sorted(vermagics):
+        fh.write("# unique vermagic count=%d vermagic=%s\n" % (vermagics[vm], vm))
+print("modinfo modules=%d unique_vermagic=%d" % (len(kos), len(vermagics)))
+for vm in sorted(vermagics):
+    print("vermagic count=%d %s" % (vermagics[vm], vm))
+PYEOF
+sym_lines="$(wc -l < "$WORK/out/abi/Module.symvers")"
+sym_crc_nonzero="$(awk '$1 != "0x00000000" {c++} END {print c+0}' "$WORK/out/abi/Module.symvers")"
+say "abi proof: ko-inventory $ko_count modules, Module.symvers $sym_lines lines, nonzero CRC $sym_crc_nonzero"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
