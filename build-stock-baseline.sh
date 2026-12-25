@@ -466,9 +466,10 @@ PYEOF
 # inside Actions only, pin b4333e4, KSU hunks only (no SUSFS this layer).
 say "KernelSU layer: fetching donor"
 git clone -q --filter=blob:none https://github.com/crdroidandroid/android_kernel_oneplus_sm8150 "$WORK/donor-ksu" || die "donor clone failed"
-git -C "$WORK/donor-ksu" fetch -q --depth=1 origin b4333e4 2>/dev/null || true
+git -C "$WORK/donor-ksu" fetch -q --depth=1 origin cce8928f52163f1f187968b32f622047eb122c6a || die "donor pin fetch failed"
 git -C "$WORK/donor-ksu" fetch -q --depth=1 origin 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 || die "donor base fetch failed"
-git -C "$WORK/donor-ksu" checkout -q b4333e4 2>/dev/null || git -C "$WORK/donor-ksu" checkout -q origin/17.0 || die "donor checkout failed"
+git -C "$WORK/donor-ksu" checkout -q cce8928f52163f1f187968b32f622047eb122c6a || die "donor checkout failed"
+test "$(git -C "$WORK/donor-ksu" rev-parse HEAD)" = "cce8928f52163f1f187968b32f622047eb122c6a" || die "donor HEAD pin mismatch"
 say "donor HEAD: $(git -C "$WORK/donor-ksu" rev-parse HEAD)"
 rm -rf drivers/kernelsu && cp -a "$WORK/donor-ksu/drivers/kernelsu" drivers/kernelsu
 git -C "$WORK/donor-ksu" diff 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 HEAD -- drivers/Kconfig drivers/Makefile drivers/input/input.c fs/exec.c fs/open.c fs/read_write.c fs/stat.c kernel/reboot.c > "$WORK/ksu-port.patch" || true
@@ -963,7 +964,7 @@ echo "CONFIG_OPLUS_KEVENT_UPLOAD=y" >> arch/arm64/configs/vendor/sm8150-perf_def
 echo "CONFIG_OPLUS_FEATURE_OPROJECT=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_OPLUS_FEATURE_QCOM_PMICWD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Kevent + boot/project/pmicwd layers: files + wiring + config done"
-echo "CONFIG_KSU=y"
+echo "CONFIG_KSU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_KMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_VMALLOC_DEBUG=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
