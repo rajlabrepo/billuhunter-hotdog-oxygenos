@@ -697,12 +697,20 @@ mkdir -p drivers/soc/oplus/system/oplus_project/qcom drivers/soc/oplus/system/qc
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/oplus_project/qcom/oplus_project.c" drivers/soc/oplus/system/oplus_project/qcom/oplus_project.c || die "oplus_project.c copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/oplus_project/Kconfig" drivers/soc/oplus/system/oplus_project/Kconfig || die "oplus_project Kconfig copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c" drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c || die "qcom_pmicwd.c copy failed"
-cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c" drivers/soc/oplus/system/qcom_pwkpwr.c || die "qcom_pwkpwr.c copy failed"
+cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c" drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c || die "qcom_pwkpwr.c copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/Makefile" drivers/soc/oplus/system/qcom_pmicwd/Makefile || die "qcom_pmicwd Makefile copy failed"
 cp "$WORK/donor-xtended/drivers/soc/oplus/system/qcom_pmicwd/Kconfig" drivers/soc/oplus/system/qcom_pmicwd/Kconfig || die "qcom_pmicwd Kconfig copy failed"
 cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project.h" include/soc/oplus/system/oplus_project.h || die "system oplus_project.h copy failed"
 cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project_data_ocdt.h" include/soc/oplus/system/oplus_project_data_ocdt.h || die "ocdt header copy failed"
 cp "$WORK/donor-xtended/include/soc/oplus/system/oplus_project_oldcdt.h" include/soc/oplus/system/oplus_project_oldcdt.h || die "oldcdt header copy failed"
+cp "$WORK/donor-xtended/include/soc/oplus/system/boot_mode.h" include/soc/oplus/system/boot_mode.h || die "system boot_mode.h copy failed"
+grep -q "MSM_BOOT_MODE__SILENCE" include/soc/oplus/system/boot_mode.h || die "boot_mode enum incomplete"
+grep -q "extern int get_boot_mode" include/soc/oplus/system/boot_mode.h || die "get_boot_mode decl wrong"
+test -s drivers/soc/oplus/system/qcom_pmicwd/qcom_pmicwd.c || die "qcom_pmicwd.c missing"
+test -s drivers/soc/oplus/system/qcom_pmicwd/qcom_pwkpwr.c || die "qcom_pwkpwr.c missing"
+rm -f kernel/irq/soc/oplus/system/oplus_project.h
+test ! -e kernel/irq/soc/oplus/system/oplus_project.h || die "cpuhotplug oplus_project shadow still present"
+grep -q "OEM_RELEASE" include/soc/oplus/system/oplus_project_data_ocdt.h || die "OEM_RELEASE missing in ocdt header"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -784,14 +792,6 @@ def prepend(path,line):
     except OSError: return
     if line not in txt: open(path,'w').write(line+'\n'+txt)
 prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
-for root,dirs,files in os.walk('drivers'):
-    for name in files:
-        if name.endswith(('.c','.h')):
-            path=os.path.join(root,name)
-            try: txt=open(path,errors='ignore').read()
-            except OSError: continue
-            if 'HW_VERSION__11' in txt or 'HW_VERSION__12' in txt:
-                prepend(path,'#define HW_VERSION__11 11\n#define HW_VERSION__12 12')
 prepend('drivers/staging/android/ion/ion.c','#include <linux/atomic.h>\nstatic int ion_cnt_enable; static atomic_long_t ion_total_size;')
 for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
     try:
