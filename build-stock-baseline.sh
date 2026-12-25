@@ -184,7 +184,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -403,7 +403,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
         fh.write('#ifndef %s\n#define %s %d\n#endif\n'%(n,n,1000+i))
-    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\n\n\n#endif\n')
+    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\nextern void do_poweroff_early(void); extern void do_restart_early(void); extern char sysctl_hung_task_oplus_kill[128]; extern int sysctl_hung_task_maxiowait_count; extern int five;\n\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
