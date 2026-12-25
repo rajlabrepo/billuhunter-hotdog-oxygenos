@@ -1363,6 +1363,12 @@ if ! grep -qE '^[[:space:]]+\$\(HDD_INC\) \\$' "$WORK/qcacld-src/drivers/staging
     "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild"
 fi
 grep -q 'HDD_INC' "$WORK/qcacld-src/drivers/staging/qcacld-3.0/Kbuild" || die "HDD_INC fix missing"
+# Bundle lacks these empty include dirs; clang stops on missing -I path
+# (proven run 51802735087). Headers live in other included dirs.
+mkdir -p "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" \
+  "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/dfs/inc" \
+  "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn/umac/regulatory/core/inc" \
+  "$WORK/qcacld-src/drivers/staging/qca-wifi-host-cmn/-I"
 sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$WORK/qcacld-src/Makefile"
 cp "$WORK/out-obj/.config" "$WORK/qcacld-out/.config"
 cp "$WORK/out-obj/Module.symvers" "$WORK/qcacld-out/Module.symvers"
