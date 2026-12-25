@@ -734,7 +734,7 @@ new="int kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn f
 assert t.count(old)==1, "kevent wrapper anchor count != 1"
 f.write_text(t.replace(old,new))
 pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\nobj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += oplus_project/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_PMICWD) += qcom_pmicwd/\n')
-pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n')
+pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nconfig MMAP_LOCK_OPT\n  bool "mmap lock opt"\n  default y\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n')
 print('kevent wrapper uncommented, system wiring written')
 PYEOF
 python3 - <<'PYEOF2'
@@ -792,6 +792,8 @@ grep -q "^CONFIG_OPLUS_FEATURE_OPROJECT=y" "$WORK/out-obj/.config" || die "CONFI
 grep "^CONFIG_OPLUS_FEATURE_OPROJECT=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_OPLUS_FEATURE_QCOM_PMICWD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_QCOM_PMICWD not set in final .config"
 grep "^CONFIG_OPLUS_FEATURE_QCOM_PMICWD=" "$WORK/out-obj/.config"
+grep -q "^CONFIG_MMAP_LOCK_OPT=y" "$WORK/out-obj/.config" || die "CONFIG_MMAP_LOCK_OPT not set in final .config"
+grep "^CONFIG_MMAP_LOCK_OPT=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
