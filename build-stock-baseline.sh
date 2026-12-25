@@ -329,10 +329,9 @@ for root,dirs,files in os.walk('drivers/power/supply/qcom'):
 import shutil
 os.makedirs('drivers/gpu/drm/msm/oplus',exist_ok=True)
 shutil.copy('drivers/gpu/drm/msm/sde/sde_connector.h','drivers/gpu/drm/msm/oplus/sde_connector.h')
-mf=open('mm/Makefile').read()
-for o in ('process_mm_reclaim.o','process_mm_reclaim_weak.o','multi_freearea.o','reserve_area.o'):
-    mf='\n'.join(l for l in mf.splitlines() if o not in l)+'\n'
-open('mm/Makefile','w').write(mf)
+# MM FLC layer: mm/Makefile obj lines kept (process_mm_reclaim.o via
+# CONFIG_PROCESS_RECLAIM_ENHANCE ifdef, multi_freearea.o, reserve_area.o);
+# weak object remains else-branch only. Donor files copied below.
 # copy real headers over empty stubs with same basename
 import subprocess
 for stub in subprocess.check_output(['find','.','-name','*.h','-size','0'],text=True).splitlines():
@@ -404,7 +403,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
         fh.write('#ifndef %s\n#define %s %d\n#endif\n'%(n,n,1000+i))
-    fh.write('struct file_operations; extern const struct file_operations proc_free_area_fops; extern const struct file_operations proc_va_feature_operations;\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\n\n\n#endif\n')
+    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\nstatic inline int phx_set_boot_stage(int x){(void)x;return 0;}\n\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
@@ -737,6 +736,45 @@ grep -q "#define SA_SLIDE" include/linux/sched_assist/sched_assist_common.h || d
 grep -q "sched_assist/" kernel/Makefile || die "kernel/Makefile sched_assist descend missing"
 grep -q "^bool is_special_entry" kernel/sched_assist/sched_assist_common.c || die "is_special_entry donor missing"
 say "Sched-assist layer: 17 files x2 + wiring asserts done"
+
+# MM FLC / reserve-area / process-reclaim layer (both final approval pending):
+# nine Xtended donor files at same pin into pristine broken-symlink paths.
+# rm -f first: cp onto broken symlink follows into nonexistent vendor target.
+say "MM FLC layer: copying donor files"
+test "$(git -C "$WORK/donor-xtended" rev-parse HEAD)" = "f9f6ac303a0ab0bafba9b57372b7b1df8b386f04" || die "xtended pin drift"
+for spec in \
+  "mm/multi_freearea.c 6520 62fea3019012337bdf0b8958c16dabce76abc42f" \
+  "mm/multi_freearea.h 546 6709bf995c5f10f53baad8bd26c3602db04e7ea6" \
+  "mm/reserve_area.c 10170 9d5f453687602606dff2f1dc1defa8b532459db1" \
+  "include/linux/reserve_area.h 2666 067f11e540ad8114febd670866efb99361e594c0" \
+  "mm/process_mm_reclaim.c 13052 6335fb4473feb3593efd334fad63e8ffaf10d45a" \
+  "mm/process_mm_reclaim_weak.c 235 e072c5c65a4498e21b076421c70d03079e61b23f" \
+  "include/linux/process_mm_reclaim.h 1402 c86e26479dd724548a8668a64b785399cf5aa648" \
+  "fs/proc/va_feature_node.h 2374 998ac6b7996b592e434f1e09cf7b8b244786356c" \
+  "drivers/gpu/msm/kgsl_reserve.h 1321 24dbdbb0b6287ae8d4ce4a8f1aac04e545d8a566"; do
+  set -- $spec
+  test "$(git -C "$WORK/donor-xtended" rev-parse "HEAD:$1")" = "$3" || die "MM donor blob mismatch: $1"
+  rm -f "$1"
+  cp "$WORK/donor-xtended/$1" "$1" || die "MM donor copy failed: $1"
+  test "$(stat -c%s "$1")" = "$2" || die "MM donor size mismatch: $1"
+done
+grep -q "list_sort_add" mm/multi_freearea.c || die "list_sort_add donor missing"
+grep -q "page_to_flc" mm/multi_freearea.c || die "page_to_flc donor missing"
+grep -q "ajust_flc" mm/multi_freearea.c || die "ajust_flc donor missing"
+grep -q "proc_free_area_fops" mm/multi_freearea.c || die "proc_free_area_fops donor missing"
+grep -q "get_unmmaped_area_from_anti_fragment" mm/reserve_area.c || die "reserve callee donor missing"
+grep -q "GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT" include/linux/reserve_area.h || die "reserve macro donor missing"
+grep -q "is_reclaim_should_cancel" mm/process_mm_reclaim.c || die "is_reclaim_should_cancel donor missing"
+grep -q "proc_va_feature_operations" fs/proc/va_feature_node.h || die "proc_va_feature_operations donor missing"
+grep -q "kgsl_get_unmmaped_area_from_anti_fragment" drivers/gpu/msm/kgsl_reserve.h || die "kgsl reserve donor missing"
+[ "$(grep -c 'process_mm_reclaim\.o' mm/Makefile)" = 1 ] || die "mm Makefile process_mm_reclaim.o count != 1"
+[ "$(grep -c 'multi_freearea\.o' mm/Makefile)" = 1 ] || die "mm Makefile multi_freearea.o count != 1"
+[ "$(grep -c 'reserve_area\.o' mm/Makefile)" = 1 ] || die "mm Makefile reserve_area.o count != 1"
+for m in OPLUS_FEATURE_MULTI_FREEAREA OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY OPLUS_FEATURE_PROCESS_RECLAIM; do
+  [ "$(grep -c "^#define $m " include/linux/oplus_baseline_compat.h)" = 1 ] || die "compat macro $m count != 1"
+done
+! grep -q "OPLUS_FEATURE_MODEM_MINIDUMP\|OPLUS_FEATURE_SSR\|OPLUS_FEATURE_SECURE_GUARD\|OPLUS_FEATURE_ROOT_CHECK" include/linux/oplus_baseline_compat.h || die "excluded vendor macro defined in compat"
+say "MM FLC layer: 9 donor files + wiring asserts done"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
@@ -1046,6 +1084,12 @@ grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not s
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
 grep "^CONFIG_KSU_SUSFS=" "$WORK/out-obj/.config"
+for cfg in CONFIG_PROCESS_RECLAIM=y CONFIG_PROCESS_RECLAIM_ENHANCE=y CONFIG_PHYSICAL_ANTI_FRAGMENTATION=y CONFIG_VIRTUAL_RESERVE_MEMORY=y; do
+  grep -q "^$cfg" "$WORK/out-obj/.config" || die "MM FLC config assertion failed: $cfg"
+  say "MM FLC config OK: $cfg"
+done
+! grep -q "^CONFIG_OPLUS_HEALTHINFO=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_HEALTHINFO unexpectedly enabled (excluded layer)"
+! grep -q "^CONFIG_OPLUS_FEATURE_MM_FEEDBACK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_MM_FEEDBACK unexpectedly enabled (excluded layer)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
@@ -1066,12 +1110,16 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
-    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; enabling requires verifiedbootstate setter RE (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){} void page_to_flc(void *a){} const struct file_operations proc_free_area_fops;\n')
+    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; enabling requires verifiedbootstate setter RE (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
 except OSError: pass
 PYEOF
 ! grep -q "is_special_entry" kernel/oplus_link_stubs.c || die "is_special_entry stub still present"
+for s in ajust_flc ajust_zone_label page_to_flc list_sort_add is_reclaim_should_cancel GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT GET_UNMMAPED_AREA_FIRST_TIME GET_UNMMAPED_AREA_THIRD_TIME proc_va_feature_operations proc_free_area_fops update_oom_pid_and_time kgsl_get_unmmaped_area_from_anti_fragment; do
+  ! grep -q "$s" kernel/oplus_link_stubs.c || die "MM stub still present: $s"
+done
+say "MM FLC stubs retired: 33 -> 21"
 grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.c || die "oplus_root documented OFF stub signature missing"
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
