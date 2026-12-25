@@ -724,6 +724,7 @@ grep -q "^void uxchain_rwsem_down" kernel/sched_assist/sched_assist_common.c || 
 grep -q "obj-y += sched_assist_common.o" kernel/sched_assist/Makefile || die "sched_assist Makefile wiring missing"
 grep -q "#define SA_SLIDE" include/linux/sched_assist/sched_assist_common.h || die "SA_SLIDE define missing"
 grep -q "sched_assist/" kernel/Makefile || die "kernel/Makefile sched_assist descend missing"
+grep -q "^bool is_special_entry" kernel/sched_assist/sched_assist_common.c || die "is_special_entry donor missing"
 say "Sched-assist layer: 17 files x2 + wiring asserts done"
 python3 - <<'PYEOF'
 import pathlib
@@ -815,11 +816,12 @@ for mf,obj in [('drivers/misc/Makefile','oplus_rf_cable_monitor.o')]:
 
 try:
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} bool is_special_entry(void *a,const char *b){return false;} const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
+    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void wakeup_reasons_statics(const char *a,int b){} void wakeup_get_start_time(void){} void wakeup_get_end_hold_time(void){} void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} void update_oom_pid_and_time(unsigned long a,int b,int c){} unsigned long kgsl_get_unmmaped_area_from_anti_fragment(void *a,void *b,unsigned long c,unsigned long d){return 0;} int tp_gesture_enable_flag_oncell(void){return 0;} int tp_fp_enable_flag(void){return 0;} const struct file_operations proc_va_feature_operations; int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;} void GET_UNMMPAED_AREA_FROME_ANTI_FRAGMENT(void *a,void *b){}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
     t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; void GET_UNMMAPED_AREA_FIRST_TIME(void *a,void *b){} void GET_UNMMAPED_AREA_THIRD_TIME(void *a,void *b){} void ajust_flc(void *a){} void ajust_zone_label(void *a){} void alarmtimer_busy_flag_set(void){} void alarmtimer_suspend_flag_clear(void){} void alarmtimer_suspend_flag_set(void){} void alarmtimer_wakeup_count(void *a){} bool is_heavy_load_task(void *a){return false;} bool is_reclaim_should_cancel(void){return false;} bool is_unlocked(void){return false;} void list_sort_add(void *a,void *b){} bool oplus_root_check_succ(void){return false;} void oplus_root_reboot(void){} void page_to_flc(void *a){} const struct file_operations proc_free_area_fops;\n')
 except OSError: pass
 PYEOF
+! grep -q "is_special_entry" kernel/oplus_link_stubs.c || die "is_special_entry stub still present"
 sed -i 's/CONFIG_MODVERSIONS=y/# CONFIG_MODVERSIONS is not set/' "$WORK/out-obj/.config" || true
 make -k -j"$(nproc)" O="$WORK/out-obj" LDFLAGS_vmlinux=--error-limit=0 \
   CC="$TC/usr/lib/llvm-18/bin/clang" \
