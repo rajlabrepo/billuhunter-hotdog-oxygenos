@@ -792,7 +792,9 @@ for spec in \
   "mm/malloc_track/vmalloc_track.c 13865 2aa0b44a5703c77ebf6d908396d2059a5a1adb57" \
   "mm/task_mem/Kconfig 215 95905a56907fff98fa2e2baf64835ebf0387ca9a" \
   "mm/task_mem/Makefile 119 55ed1c73dcccf467637b5d3bc32953c8f4b0680c" \
-  "mm/task_mem/tasks_memory.c 7023 185cf9bef5d6edfd147e255b928fb381a9b5f85b"; do
+  "mm/task_mem/tasks_memory.c 7023 185cf9bef5d6edfd147e255b928fb381a9b5f85b" \
+  "include/linux/memleak_stackdepot.h 506 fa42d13640b1e83b3fe8b81051076c0052e22375" \
+  "lib/memleak_debug_stackdepot.c 9539 0194b67ad72a7c71fcf7f3166d52e6ba43b054b6"; do
   set -- $spec
   test "$(git -C "$WORK/donor-xtended" rev-parse "HEAD:$1")" = "$3" || die "memleak donor blob mismatch: $1"
   rm -f "$1"
@@ -804,7 +806,9 @@ grep -q "EXPORT_SYMBOL(kmalloc_debug_caches)" mm/malloc_track/slub_track.c || di
 grep -q "EXPORT_SYMBOL(kmalloc_debug_enable)" mm/malloc_track/slub_track.c || die "kmalloc_debug_enable export donor missing"
 grep -q "create_vmalloc_debug" mm/malloc_track/vmalloc_track.c || die "create_vmalloc_debug donor missing"
 grep -q "update_user_tasklist" mm/task_mem/tasks_memory.c || die "update_user_tasklist donor missing"
-say "Route A1-prime layer: 8 donor files + asserts done"
+grep -q "typedef u32 ml_depot_stack_handle_t" include/linux/memleak_stackdepot.h || die "ml_depot_stack_handle_t donor missing"
+grep -q "ml_depot_save_stack" lib/memleak_debug_stackdepot.c || die "ml_depot_save_stack donor missing"
+say "Route A1-prime layer: 10 donor files + asserts done"
 python3 - <<'PYEOF'
 import pathlib
 f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
