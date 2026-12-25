@@ -886,7 +886,7 @@ assert ct.count('strcmp("T0",get_PCB_Version()) == 0')==2, ct.count('strcmp("T0"
 c.write_text(ct.replace('strcmp("T0",get_PCB_Version()) == 0','get_PCB_Version() == 11 /* HW_VERSION__11 = T0 */'))
 print('boot/project/pmicwd wiring + header fix done, force_shutdown stripped')
 PYEOF2
-! grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/kernel_fb.c || die "kevent fb_guard alias still present"
+python3 -c "import pathlib; t=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c').read_text(); old='/*\nint kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}*/'; assert t.count(old)==1 and t.count('int kevent_send_to_user')==1, 'kevent fb_guard alias active or wrapper anchor changed'" || die "kevent fb_guard alias still present"
 grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c || die "kevent unit-34 TU missing"
 grep -q "oplus_kevent_netlink.o" drivers/soc/oplus/system/feedback/Makefile || die "kevent unit-34 Makefile wiring missing"
 grep -q "kernel_fb.o" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile wiring missing"
