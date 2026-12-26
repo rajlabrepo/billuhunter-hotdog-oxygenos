@@ -1398,6 +1398,118 @@ grep -q "^config KPROFILES" drivers/misc/Kconfig || die "KPROFILES Kconfig missi
 grep -q "^config WAKE_GESTURES" drivers/input/touchscreen/Kconfig || die "WAKE_GESTURES Kconfig missing"
 say "L-G1 Display done (kcal+dimmer, klapse, kprofiles, wake gestures)"
 
+# L-G2 Power (teen-prep proposal 2026-12-26, both-Muse sahmati):
+# boeffla wakelock blocker + TEO cpuidle governor. Fragment ke 2
+# deferred symbol (BOEFFLA_WL_BLOCKER, CPU_IDLE_GOV_TEO) source lagte
+# hi auto-enable; defconfig append nahi. EnvConfig/native-features
+# me ye symbol 0 (verify), stub/compat me bhi 0, .config bypass nahi.
+# Boeffla: 6 me se 5 wakeup.c hunk lagte hain, hunk-6 OPLUS #ifdef
+# variant par fail hota hai - hand-anchor (wakeup.c pr_debug +
+# #endif + active = 1, count=1 verify) par hand-apply, build-
+# oxygenos.sh apply_boeffla port. TEO: patch clean, phir poll
+# adaptation (per-CPU flag, struct bitfield nahi - CRC gate);
+# assets/poll_state.c pristine poll_state.c ko overwrite karta hai
+# (naam se report; poll_state.o is config me banta hi nahi).
+# TEO rating 35 > qcom lpm 30, boot governor TEO jaan-boojh kar.
+patch -p1 --batch --force < "$REPO_DIR/patches/03-boeffla-wakelock-blocker-upstream.patch" >/dev/null 2>&1 || true
+python3 - <<'PYEOF'
+f = "drivers/base/power/wakeup.c"
+s = open(f).read()
+old = ('\t\t\tpr_debug("active wakeup source: %s\\n", ws->name);\n'
+       '\t\t\t#endif /* OPLUS_FEATURE_POWERINFO_STANDBY_DEBUG */\n'
+       '\t\t\tactive = 1;')
+assert s.count(old) == 1, "boeffla hunk-6 hand-anchor count != 1"
+new = ('\t\t\tpr_debug("active wakeup source: %s\\n", ws->name);\n'
+       '\t\t\t#endif /* OPLUS_FEATURE_POWERINFO_STANDBY_DEBUG */\n'
+       '#ifdef CONFIG_BOEFFLA_WL_BLOCKER\n'
+       '\t\t\tif (!check_for_block(ws))\t// AP: check if wakelock is on wakelock blocker list\n'
+       '#endif\n'
+       '\t\t\t\tactive = 1;')
+open(f, 'w').write(s.replace(old, new, 1))
+print("[baseline] boeffla hunk 6 hand-applied (OPLUS variant anchor)")
+PYEOF
+rm -f drivers/base/power/*.rej drivers/base/power/*.orig
+[ -f drivers/base/power/boeffla_wl_blocker.c ] || die "boeffla driver file missing after patch"
+grep -q "check_for_block" drivers/base/power/wakeup.c || die "boeffla hook missing after patch"
+grep -Eq "^config[[:space:]]+BOEFFLA_WL_BLOCKER" kernel/power/Kconfig || die "boeffla Kconfig entry missing after patch"
+say "L-G2 boeffla applied (hunk 6 hand-adapted)"
+apply_patch_g1 "$REPO_DIR/patches/09-teo-cpuidle-governor.patch"
+cp "$REPO_DIR/assets/poll_state.c" drivers/cpuidle/poll_state.c || die "poll_state.c overwrite copy failed"
+say "L-G2 poll_state.c assets copy se overwrite (pristine naam wahi)"
+python3 - <<'PYEOF'
+f = "include/linux/cpuidle.h"
+s = open(f).read()
+old = "extern int cpuidle_governor_latency_req(unsigned int cpu);\n"
+new = (old +
+       "/* BilluHunter Build 10 (patch 09 completion): the poll_time_limit\n"
+       " * flag is per-CPU, not a cpuidle_device bitfield - a bitfield would\n"
+       " * change the CRCs of 11 exported cpuidle symbols (Module.symvers\n"
+       " * gate). Behaviour is identical; definitions live in governor.c\n"
+       " * (poll_state.o is not built in this config). */\n"
+       "extern bool cpuidle_poll_time_limit(unsigned int cpu);\n"
+       "extern void cpuidle_set_poll_time_limit(unsigned int cpu, bool limit);\n")
+assert s.count(old) == 1 and "cpuidle_poll_time_limit" not in s
+s = s.replace(old, new, 1)
+old2 = ("static inline int cpuidle_governor_latency_req(unsigned int cpu)\n"
+        "{return 0;}\n")
+new2 = (old2 +
+        "static inline bool cpuidle_poll_time_limit(unsigned int cpu)\n"
+        "{return false;}\n"
+        "static inline void cpuidle_set_poll_time_limit(unsigned int cpu, bool limit)\n"
+        "{}\n")
+assert s.count(old2) == 1
+s = s.replace(old2, new2, 1)
+open(f, 'w').write(s)
+
+f = "drivers/cpuidle/governor.c"
+s = open(f).read()
+old = '#include <linux/mutex.h>\n'
+assert s.count(old) == 1 and "poll_time_limit_flag" not in s
+s = s.replace(old, '#include <linux/cpu.h>\n#include <linux/mutex.h>\n', 1)
+old = '#include <linux/pm_qos.h>\n'
+assert s.count(old) == 1
+s = s.replace(old, '#include <linux/percpu.h>\n#include <linux/pm_qos.h>\n', 1)
+old = 'LIST_HEAD(cpuidle_governors);\n'
+new = ("/* BilluHunter Build 10 (patch 09 completion): home of the TEO\n"
+       " * poll_time_limit flag. Upstream keeps it as a bitfield in struct\n"
+       " * cpuidle_device, but that changes the CRCs of 11 cpuidle exports\n"
+       " * (Module.symvers gate), so the flag is per-CPU here - behaviour\n"
+       " * identical. The accessors live in governor.c because poll_state.o\n"
+       " * is not built in this config (CONFIG_ARCH_HAS_CPU_RELAX off),\n"
+       " * while TEO needs them unconditionally. */\n"
+       "static DEFINE_PER_CPU(bool, poll_time_limit_flag);\n"
+       "\n"
+       "bool cpuidle_poll_time_limit(unsigned int cpu)\n"
+       "{\n"
+       "\treturn per_cpu(poll_time_limit_flag, cpu);\n"
+       "}\n"
+       "\n"
+       "void cpuidle_set_poll_time_limit(unsigned int cpu, bool limit)\n"
+       "{\n"
+       "\tper_cpu(poll_time_limit_flag, cpu) = limit;\n"
+       "}\n"
+       "\n" + old)
+assert s.count(old) == 1
+s = s.replace(old, new, 1)
+open(f, 'w').write(s)
+
+f = "drivers/cpuidle/governors/teo.c"
+s = open(f).read()
+old = "\tif (dev->poll_time_limit ||\n"
+assert s.count(old) == 1
+s = s.replace(old, "\tif (cpuidle_poll_time_limit(dev->cpu) ||\n", 1)
+old = "\t\tdev->poll_time_limit = false;\n"
+assert s.count(old) == 1
+s = s.replace(old, "\t\tcpuidle_set_poll_time_limit(dev->cpu, false);\n", 1)
+assert "dev->poll_time_limit" not in s
+open(f, 'w').write(s)
+print("[baseline] teo poll_time_limit completion applied")
+PYEOF
+grep -q "^config CPU_IDLE_GOV_TEO" drivers/cpuidle/Kconfig || die "CPU_IDLE_GOV_TEO Kconfig missing"
+grep -q "cpuidle_poll_time_limit" drivers/cpuidle/governor.c || die "teo poll accessor missing in governor.c"
+grep -q "rating =	35" drivers/cpuidle/governors/teo.c || die "teo rating 35 missing"
+say "L-G2 Power done (boeffla hand-hunk, teo+poll adaptation)"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1428,7 +1540,7 @@ req=parse(os.environ['NH_FRAGMENT']); fin=parse(os.environ['NH_CONFIG'])
 exact=[k for k,v in req.items() if fin.get(k)==v]
 changed=[k for k in req if k in fin and fin[k]!=req[k]]
 dropped=[k for k in req if k not in fin]
-deferred="BOEFFLA_WL_BLOCKER CPU_IDLE_GOV_TEO DEFAULT_BBR2 KSU_SUSFS_PRIORITY_UID_FILTER TCP_CONG_BBR2 IR_IMON_DECODER USB_LED USB_SERIAL_CH343 USB_SERIAL_XR CAN_UCAN".split()
+deferred="DEFAULT_BBR2 KSU_SUSFS_PRIORITY_UID_FILTER TCP_CONG_BBR2 IR_IMON_DECODER USB_LED USB_SERIAL_CH343 USB_SERIAL_XR CAN_UCAN".split()
 downgrade="RC_CORE RC_MAP USB_EHCI_HCD USB_EHCI_PCI VIDEO_IR_I2C HID_QVR".split()
 with open(os.environ['NH_AUDIT'],'w') as f:
     f.write(f"requested fragment symbols: {len(req)}\n")
@@ -1597,12 +1709,13 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   say "Vendor layer-1 config OK: $cfg"
 done
 grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
-# L-G1 gain lock: display 5 symbol exact (audit 789->794, dropped 18->13).
-grep -q "^final .config exact-match: 794$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 794"
+# L-G1+L-G2 gain lock: display 5 + power 2 symbol exact (audit
+# 789->794->796, dropped 18->13->11).
+grep -q "^final .config exact-match: 796$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 796"
 grep -q "^changed: 3$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 3"
-grep -q "^dropped/absent: 13$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 13"
-for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES; do
-  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1)"
+grep -q "^dropped/absent: 11$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 11"
+for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES CONFIG_BOEFFLA_WL_BLOCKER CONFIG_CPU_IDLE_GOV_TEO; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1/L-G2)"
 done
 grep -Eq "^CONFIG_AUTO_KPROFILES_FB=[ym]" "$WORK/out-obj/.config" && die "CONFIG_AUTO_KPROFILES_FB unexpectedly on (MSM_DRM wala hai)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
