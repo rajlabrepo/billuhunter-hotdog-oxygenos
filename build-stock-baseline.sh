@@ -1074,13 +1074,14 @@ say "L-R3 AW8697 vendor tree done"
 
 # L-R4 rootguard official tree, OFF rakho (ON alag both-Muse + Sir
 # faisla, KernelSU su-kill risk). Vendor 8 file broken symlink ki
-# jagah; Makefile ke saare obj CONFIG_OPLUS_ROOT_CHECK/EXECVE_BLOCK/
-# MOUNT_BLOCK/SECURE_GUARD gated, tree me Kconfig nahi, ye config
-# pristine me defined hi nahi - default-on namumkin. oplus_root.h
-# SECURE_GUARD guarded, oplus_root.o bhi gated. Link stubs OFF
-# surface ke roop me bane rehte hain, duplicate nahi (official .c
-# compile nahi hote). Setter gyaat: verifiedbootstate ORANGE =
-# unlocked; OFF faisla hai, missing RE nahi.
+# jagah. Gate asal me OplusKernelEnvConfig.mk se aata hai (.config
+# bypass): oplus_native_features.mk SECURE_*GUARD=yes ->
+# CONFIG_OPLUS_*=y make var + -D, isiliye official .c compile hote
+# hain aur link stubs se takraate hain (run 51908713324). OFF
+# rakhne ke liye copy ke baad Makefile khaali; stub hi OFF surface
+# hai. oplus_root.h asal wala rehta hai (oplus_root.S include karta
+# hai). Setter gyaat: verifiedbootstate ORANGE = unlocked; OFF
+# faisla hai, missing RE nahi.
 RGSRC="$WORK/donor-vendor/vendor/oplus/kernel/secureguard/rootguard"
 rm -rf arch/arm64/kernel/rootguard
 mkdir -p arch/arm64/kernel/rootguard
@@ -1091,8 +1092,13 @@ for spec in "Makefile 360" "oplus_exec_block.c 3708" "oplus_guard_general.c 2367
   cp "$RGSRC/$1" "arch/arm64/kernel/rootguard/$1" || die "vendor rootguard copy failed: $1"
   test "$(stat -c%s "arch/arm64/kernel/rootguard/$1")" = "$2" || die "vendor rootguard copied size mismatch: $1"
 done
-test "$(grep -c "^obj-" arch/arm64/kernel/rootguard/Makefile)" = "5" || die "rootguard Makefile obj count != 5"
-test "$(grep -c "^obj-\$(CONFIG_OPLUS_" arch/arm64/kernel/rootguard/Makefile)" = "5" || die "rootguard Makefile ungated obj line"
+# Gate asal me OplusKernelEnvConfig.mk se aata hai (.config bypass):
+# oplus_native_features.mk SECURE_*GUARD=yes -> CONFIG_OPLUS_*=y make
+# var + -D. Isiliye official .c compile hote hain aur stub se takraate
+# hain. OFF rakhne ke liye Makefile khaali; stub hi OFF surface hai.
+printf '# rootguard OFF (both-Muse + Sir faisla): official tree present,\n# not compiled. Gate: OplusKernelEnvConfig.mk, .config bypass.\n' > arch/arm64/kernel/rootguard/Makefile
+test "$(grep -c "^obj-" arch/arm64/kernel/rootguard/Makefile)" = "0" || die "rootguard Makefile obj line present (OFF toota)"
+grep -q "^OPLUS_FEATURE_SECURE_GUARD=yes" oplus_native_features.mk || die "native SECURE_GUARD flag badla - gate dobara jaancho"
 ! test -e arch/arm64/kernel/rootguard/Kconfig || die "rootguard Kconfig unexpected (default-on risk)"
 grep -q "rootguard/" arch/arm64/kernel/Makefile || die "arch Makefile rootguard wiring missing"
 say "L-R4 rootguard official tree done (OFF)"
