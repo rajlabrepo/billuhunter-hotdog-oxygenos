@@ -1768,7 +1768,7 @@ make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 # HID_QVR) accepted exactly as fragment. No QCACLD/OOT/packaging here.
 NH_FRAGMENT="$REPO_DIR/nethunter-full.config"
 [ -f "$NH_FRAGMENT" ] || die "NetHunter fragment missing: $NH_FRAGMENT"
-echo "154c2949408f609f70b6b94c806fa77ab8f66ab092f9653ae365d8ac3627eef7  $NH_FRAGMENT" | sha256sum -c - || die "NetHunter fragment SHA256 mismatch"
+echo "9603303454338df3b948a534722a908ad3cf1f81429cdb09bcf987eac297f822  $NH_FRAGMENT" | sha256sum -c - || die "NetHunter fragment SHA256 mismatch"
 cp "$WORK/out-obj/.config" "$WORK/out/pre-nethunter.config"
 KCONFIG_CONFIG="$WORK/out-obj/.config" scripts/kconfig/merge_config.sh -m "$WORK/out-obj/.config" "$NH_FRAGMENT" || die "NetHunter fragment merge failed"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig after NetHunter merge failed"
