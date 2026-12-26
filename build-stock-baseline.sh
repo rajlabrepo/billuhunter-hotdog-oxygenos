@@ -1172,6 +1172,33 @@ echo "CONFIG_OPLUS_MULTI_KSWAPD=y" >> arch/arm64/configs/vendor/sm8150-perf_defc
 echo "CONFIG_KSWAPD_UNBIND_MAX_CPU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "L-R6b MULTI_KSWAPD vendor tree done"
 
+# L-V1 UFS+PHY official tree: phone ki asal storage, boot-critical.
+# Pristine wiring pehle se: drivers/scsi/Kconfig oufs source +
+# scsi/Makefile obj-$(CONFIG_SCSI_UFSHCD) oufs/. Defconfig me stock
+# UFS lines =y pehle se hain, stub Kconfig ki wajah se drop hoti
+# thi; config append nahi, sirf tree copy. EnvConfig
+# OPLUS_FEATURE_UFS_DRIVER/UFSPLUS macro gate hain, CONFIG bypass
+# nahi. Stub/compat me ufs symbol 0. SCSI_UFS_TEST default m lekin
+# IOSCHED_TEST off, UFSHCD_PCI default nahi; dono off assert final.
+UFSSRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/ufs"
+[ -d "$UFSSRC" ] || die "vendor ufs tree missing"
+rm -rf drivers/scsi/oufs
+cp -r "$UFSSRC" drivers/scsi/oufs || die "drivers/scsi/oufs copy failed"
+test "$(find drivers/scsi/oufs -type f | wc -l)" = "35" || die "ufs file count != 35"
+for spec in "Kconfig 6725" "Makefile 788" "tc-dwc-g210-pci.c 4602" "tc-dwc-g210-pltfrm.c 3040" "tc-dwc-g210.c 9647" "tc-dwc-g210.h 523" "ufs-debugfs.c 48462" "ufs-debugfs.h 2165" "ufs-qcom-debugfs.c 10333" "ufs-qcom-debugfs.h 732" "ufs-qcom.c 74439" "ufs-qcom.h 11723" "ufs.h 18700" "ufs_quirks.h 5723" "ufs_test.c 40283" "ufsfeature.c 19465" "ufsfeature.h 8487" "ufshcd-crypto-qti.c 9973" "ufshcd-crypto-qti.h 1853" "ufshcd-crypto.c 13556" "ufshcd-crypto.h 4424" "ufshcd-dwc.c 4288" "ufshcd-dwc.h 701" "ufshcd-pci.c 6018" "ufshcd-pltfrm.c 14425" "ufshcd-pltfrm.h 1445" "ufshcd.c 327923" "ufshcd.h 49609" "ufshci-dwc.h 876" "ufshci.h 16194" "ufshpb.c 94686" "ufshpb.h 8639" "ufstw-ddrv.c 12287" "ufstw.c 47857" "ufstw.h 4582" "unipro.h 8748"; do
+  set -- $spec
+  test -s "drivers/scsi/oufs/$1" || die "ufs file missing: $1"
+  test "$(stat -c%s "drivers/scsi/oufs/$1")" = "$2" || die "ufs size mismatch: $1"
+done
+grep -q '^source "drivers/scsi/oufs/Kconfig"' drivers/scsi/Kconfig || die "oufs Kconfig wiring missing"
+grep -Eq 'obj-\$\(CONFIG_SCSI_UFSHCD\)[[:space:]]*\+=[[:space:]]*oufs/' drivers/scsi/Makefile || die "oufs Makefile wiring missing"
+grep -q "^config SCSI_UFSHCD" drivers/scsi/oufs/Kconfig || die "SCSI_UFSHCD Kconfig symbol missing"
+grep -q "^config SCSI_UFS_QCOM" drivers/scsi/oufs/Kconfig || die "SCSI_UFS_QCOM Kconfig symbol missing"
+grep -q "^config SCSI_UFS_CRYPTO_QTI" drivers/scsi/oufs/Kconfig || die "SCSI_UFS_CRYPTO_QTI Kconfig symbol missing"
+grep -Eq 'obj-\$\(CONFIG_SCSI_UFS_QCOM\)[[:space:]]*\+=[[:space:]]*ufs-qcom\.o' drivers/scsi/oufs/Makefile || die "ufs-qcom obj missing"
+grep -q "^config PHY_QCOM_UFS" drivers/phy/qualcomm/Kconfig || die "PHY_QCOM_UFS pristine symbol missing"
+say "L-V1 UFS vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1325,6 +1352,13 @@ grep -q "^CONFIG_OPLUS_FEATURE_DNS_HOOK=y" "$WORK/out-obj/.config" || die "CONFI
 grep -q "^# CONFIG_OPLUS_FEATURE_STATS_CALC is not set" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_STATS_CALC stock-off toota"
 grep -q "^CONFIG_OPLUS_MULTI_KSWAPD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_MULTI_KSWAPD not =y in final .config"
 grep -q "^CONFIG_KSWAPD_UNBIND_MAX_CPU=y" "$WORK/out-obj/.config" || die "CONFIG_KSWAPD_UNBIND_MAX_CPU not =y in final .config"
+for cfg in CONFIG_SCSI_UFSHCD CONFIG_SCSI_UFSHCD_PLATFORM CONFIG_SCSI_UFS_QCOM CONFIG_SCSI_UFS_CRYPTO CONFIG_SCSI_UFS_CRYPTO_QTI CONFIG_PHY_QCOM_UFS CONFIG_GENERIC_PHY; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config"
+done
+grep -q "^# CONFIG_UFSFEATURE is not set" "$WORK/out-obj/.config" || die "CONFIG_UFSFEATURE stock-off toota"
+for cfg in CONFIG_UFSHPB CONFIG_UFSTW CONFIG_SCSI_UFS_TEST CONFIG_SCSI_UFSHCD_PCI; do
+  grep -Eq "^$cfg=[ym]" "$WORK/out-obj/.config" && die "$cfg stock-off toota"
+done
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
