@@ -1956,12 +1956,12 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   grep -q "^$cfg" "$WORK/out-obj/.config" || die "Vendor layer-1 config assertion failed: $cfg"
   say "Vendor layer-1 config OK: $cfg"
 done
-grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
+grep -q "^requested fragment symbols: 820$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 820"
 # Big batch gain lock: dropped 11 ke 11 exact + DEFAULT_TCP_CONG
 # changed->exact (BBR2 default), audit 796->808, changed 3->2,
 # dropped 11->0. (Proposal 807 tha; DEFAULT_TCP_CONG wala +1 usme
 # ginna reh gaya tha - audit file hi proof hai.)
-grep -q "^final .config exact-match: 808$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 808"
+grep -q "^final .config exact-match: 818$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 818"
 grep -q "^changed: 2$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 2"
 grep -q "^dropped/absent: 0$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 0"
 for cfg in CONFIG_TCP_CONG_BBR2 CONFIG_DEFAULT_BBR2 CONFIG_HIDRAW; do
@@ -1972,7 +1972,14 @@ for cfg in CONFIG_DVB_DIB9000 CONFIG_DVB_S5H1432 CONFIG_VIDEO_TVAUDIO \
   CONFIG_USB_SERIAL_CH343 CONFIG_USB_SERIAL_XR CONFIG_CAN_UCAN; do
   grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config (big batch)"
 done
-say "big batch config lock OK (audit 808/2/0)"
+say "big batch config lock OK (audit 818/2/0)"
+for cfg in CONFIG_BT_MRVL CONFIG_BT_MRVL_SDIO CONFIG_HERMES CONFIG_ORINOCO_USB; do
+  grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config (gaps batch1)"
+done
+for cfg in CONFIG_BT_HCIUART_BCSP CONFIG_BT_HCIUART_ATH3K CONFIG_BT_HCIUART_INTEL CONFIG_BT_HCIUART_QCA CONFIG_BT_HCIUART_AG6XX CONFIG_BT_HCIUART_MRVL; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (gaps batch1)"
+done
+say "gaps batch1 config lock OK"
 for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES CONFIG_BOEFFLA_WL_BLOCKER CONFIG_CPU_IDLE_GOV_TEO; do
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1/L-G2)"
 done
@@ -2276,7 +2283,7 @@ say "Route B: qca_cld3_wlan.ko $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes s
 # ko die banaya): WiFi 4 + mt76 5 + rtw88 11 + hlcan/can-isotp +
 # ch341 i2c/spi. Bundles repo me pinned; mt76/rtw88/8188eus vendor
 # bundle se (QCACLD stage me extract ho chuka). Strip+sign sab,
-# per-name fail-hard, duplicate 0, kul modules 797 lock.
+# per-name fail-hard, duplicate 0, kul modules 801 lock.
 EXT="$WORK/ext-drivers"; RAW="$WORK/out/ext-modules"
 rm -rf "$EXT" "$RAW"; mkdir -p "$EXT" "$RAW"
 tar --no-same-owner -xJf "$REPO_DIR/ext-drivers.tar.xz" -C "$EXT" || die "ext bundle extract failed"
@@ -2386,11 +2393,11 @@ for ko in "$RAW"/*.ko; do
   tail -c 64 "$ko" | grep -q "Module signature appended" || die "ext signature missing: $ko"
 done
 say "big batch external 24 strip+sign done"
-# Kul ginti lock: in-tree + external = 797, duplicate naam 0.
+# Kul ginti lock: in-tree + external = 801, duplicate naam 0.
 intree_count="$(tr -d ' ' < "$WORK/out/module-count.txt")"
 total_count=$((intree_count + ext_count))
 say "modules in-tree $intree_count + external $ext_count = $total_count"
-[ "$total_count" -eq 797 ] || die "total module count $total_count != 797"
+[ "$total_count" -eq 801 ] || die "total module count $total_count != 801"
 echo "$total_count" > "$WORK/out/module-count.txt"
 for ko in "$RAW"/*.ko; do
   printf "ext-modules/%s\t%s\t%s\n" "$(basename "$ko")" "$(stat -c%s "$ko")" \
@@ -2399,16 +2406,16 @@ done
 dup_count="$(cut -f1 "$WORK/out/abi/ko-inventory.tsv" | sed 's|.*/||' | sort | uniq -d | wc -l)"
 [ "$dup_count" -eq 0 ] || die "duplicate module names: $dup_count"
 ls "$RAW" | sort > "$WORK/out/ext-modules-list.txt"
-say "big batch total 797 duplicate 0 lock OK"
+say "big batch total 801 duplicate 0 lock OK"
 # Pack stage (Sir order 2026-12-26, crDroid jaisa): module zip alag,
-# kernel zip alag, test boot image saath. 797 module + firmware 417,
+# kernel zip alag, test boot image saath. 801 module + firmware 417,
 # dependency/duplicate fail-hard, WLAN sirf Option B overlay ek copy.
-say "pack stage: collect 797 modules"
+say "pack stage: collect 801 modules"
 MODSTAGE="$WORK/pack-modstage"; PACK="$WORK/pack-module"; AK3="$WORK/pack-ak3"
 rm -rf "$MODSTAGE" "$PACK" "$AK3"; mkdir -p "$MODSTAGE"
 find "$WORK/out-obj" -name '*.ko' -exec cp {} "$MODSTAGE/" \;
 cp "$RAW"/*.ko "$MODSTAGE/"
-[ "$(ls "$MODSTAGE"/*.ko | wc -l)" -eq 797 ] || die "pack module count != 797"
+[ "$(ls "$MODSTAGE"/*.ko | wc -l)" -eq 801 ] || die "pack module count != 801"
 [ "$(ls "$MODSTAGE" | sort | uniq -d | wc -l)" -eq 0 ] || die "pack duplicate module names"
 python3 - "$MODSTAGE" "$REPO_DIR/ref-modules.txt" <<'PYEOF' || die "pack ref diff failed"
 import os, sys
@@ -2421,13 +2428,14 @@ ir-rc5-decoder.ko ir-rc6-decoder.ko ir-sanyo-decoder.ko ir-sharp-decoder.ko
 ir-sony-decoder.ko ir-xmp-decoder.ko lcd.ko lirc_dev.ko llcc_perfmon.ko
 michael_mic.ko mmc_test.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko
 msm_11ad_proxy.ko nfs_layout_flexfiles.ko rdbg.ko rt_info.ko tcp_bic.ko
-tcp_htcp.ko tcp_westwood.ko tspp.ko videobuf2-dma-sg.ko wil6210.ko""".split()
+tcp_htcp.ko tcp_westwood.ko tspp.ko videobuf2-dma-sg.ko wil6210.ko
+btmrvl.ko btmrvl_sdio.ko hermes.ko orinoco_usb.ko""".split()
 print("pack diff: common %d/%d missing %s extra %d" % (len(ref & have), len(ref), missing, len(extra)))
-print("pack extra-31:", " ".join(extra))
+print("pack extra-35:", " ".join(extra))
 assert not missing, missing
 assert extra == sorted(allowed), extra
 PYEOF
-say "pack stage: strip+sign 797"
+say "pack stage: strip+sign 801"
 for ko in "$MODSTAGE"/*.ko; do
   "$TC/usr/lib/llvm-18/bin/llvm-strip" --strip-debug "$ko" || die "pack strip failed: $ko"
   "$WORK/out-obj/scripts/sign-file" sha512 "$SIGN_KEY/signing_key.pem" \
@@ -2477,7 +2485,7 @@ chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
-[ "$MODCOUNT" -eq 797 ] || die "modules.tsv count $MODCOUNT != 797"
+[ "$MODCOUNT" -eq 801 ] || die "modules.tsv count $MODCOUNT != 801"
 python3 - "$MODSTAGE" "$PACK/deps.tsv" "$WORK/out-obj/modules.builtin" <<'PYEOF' || die "dependency closure failed"
 import os, re, sys
 stage, out, builtinp = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -2506,7 +2514,7 @@ with open(out, 'w') as f:
 print("deps.tsv rows %d builtin %d missing %d" % (len(rows), len(builtin), len(missing)))
 for x in missing:
     print("MISSING DEP:", x)
-assert len(rows) == 797
+assert len(rows) == 801
 assert not missing, missing
 PYEOF
 for l in "$PACK"/modules/auto/*.ko; do [ -e "$l" ] || die "broken auto symlink: $l"; done
@@ -2630,7 +2638,7 @@ print("boot image written + verified:", dst, "bytes", len(chk), "dtb_size", dtb_
 PYEOF
 {
   echo "BilluHunter NetHunter OxygenOS pack report"
-  echo "modules: 797 (backend $(ls "$PACK/backend" | wc -l) + manual $(ls "$PACK/modules/manual" | wc -l))"
+  echo "modules: 801 (backend $(ls "$PACK/backend" | wc -l) + manual $(ls "$PACK/modules/manual" | wc -l))"
   echo "firmware: 417"
   echo "duplicate module names: 0"
   echo "dependency closure: PASS"
