@@ -3,11 +3,11 @@ BilluHunter NetHunter Modules - OnePlus 7T Pro (hotdog)
 Only for the BilluHunter NetHunter kernel on stock OxygenOS 12.1 F.22
 (OnePlus 7T Pro 'hotdog', Android 12, kernel 4.14.180-perf+).
 Flash the kernel zip first, then install this module zip.
-A total of 801 modules, all in ONE place: inside this module's own
+A total of 802 modules, all in ONE place: inside this module's own
 folder - the full union set from Build 1 to now, fitted to the stock
 OxygenOS kernel. Nothing loads at boot.
 
-MANUAL (715) - modules/manual/
+MANUAL (716) - modules/manual/
   All the gadget/adapter drivers: USB serial, DVB/media, capture, radio,
   HID/input, storage, IrDA, ISDN, legacy wireless, WiFi adapters
   (rtl8812au/8192eu/8188eu/8188fu, mt76, rtw88), CAN, CH343/xr_serial,
