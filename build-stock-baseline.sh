@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Stock baseline build - pure stock proof, no modifications.
-# Sir approved 2026-12-24 after both-Muse analysis and agreement.
+# OxygenOS NetHunter kernel build - stock baseline plus approved layers.
+# Sir approved 2026-12-24; every layer both-Muse analysis and agreement.
 set -uo pipefail
 WORK="${WORK:-$HOME/nethunter-oxygenos-baseline}"
 REPO_DIR="$(pwd)"
@@ -184,7 +184,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){}\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -403,7 +403,7 @@ with open('include/linux/oplus_baseline_compat.h','w') as fh:
     fh.write('#ifndef _OPLUS_BASELINE_COMPAT_H\n#define _OPLUS_BASELINE_COMPAT_H\n')
     for i,n in enumerate(names):
         fh.write('#ifndef %s\n#define %s %d\n#endif\n'%(n,n,1000+i))
-    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\nextern void do_poweroff_early(void); extern void do_restart_early(void); extern char sysctl_hung_task_oplus_kill[128]; extern int sysctl_hung_task_maxiowait_count; extern int five;\n\n\n#endif\n')
+    fh.write('#define OPLUS_FEATURE_MULTI_FREEAREA 1\n#define OPLUS_FEATURE_VIRTUAL_RESERVE_MEMORY 1\n#define OPLUS_FEATURE_PROCESS_RECLAIM 1\n#define OPLUS_FEATURE_MEMLEAK_DETECT 1\n\n\n#endif\n')
 print('[baseline] compat defines:',len(names))
 PYEOF
 export KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=array-bounds -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=unused-but-set-variable -Wno-error=int-conversion -UOP_8150_ADAPT -include $PWD/include/linux/oplus_baseline_compat.h"
@@ -1082,6 +1082,10 @@ grep -q "hung_long_and_fatal_signal_pending" include/soc/oplus/system/oplus_sign
 for s in register_cpu_contex acm_fuse_init_cache acm_fuse_free_cache monitor_acm2 io_block_panic io_check_hung_detection hung_long_and_fatal_signal_pending; do
   ! grep -q "__weak.*$s" kernel/oplus_link_stubs.c || die "weak still present: $s"
 done
+! grep -q "do_restart_early\|do_poweroff_early\|sysctl_hung_task\|int five" kernel/oplus_link_stubs.c || die "old stub workaround still present"
+! grep -q "do_restart_early\|do_poweroff_early\|sysctl_hung_task\|extern int five" include/linux/oplus_baseline_compat.h || die "old compat workaround still present"
+grep -q "void do_restart_early(enum reboot_mode" include/soc/oplus/system/qcom_minidump_enhance.h || die "vendor do_restart_early signature missing"
+grep -q "static int five = 5" include/soc/oplus/system/hung_task_enhance.h || die "vendor static five missing"
 grep -q "acm/" drivers/soc/oplus/system/Makefile || die "system Makefile acm wiring missing"
 grep -q "hung_task_enhance/Kconfig" drivers/soc/oplus/system/Kconfig || die "system Kconfig hung wiring missing"
 say "Vendor layer-1: official acm/hung/minidump copied, 7 weaks retired"
