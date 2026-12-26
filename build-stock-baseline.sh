@@ -2327,14 +2327,15 @@ done
 RTW88="$WORK/vendor-qcacld/rtw88"
 [ -d "$RTW88" ] || die "rtw88 missing in vendor bundle"
 # rtw88 newer-kernel single-arg static_assert; pristine 4.14 me macro
-# nahi (4.16+ aaya). main.h sab TU me include; BUILD_BUG_ON shim.
+# nahi (4.16+ aaya). main.h sab TU me include; _Static_assert shim
+# (sab use file-scope hain, BUILD_BUG_ON do-while wahan invalid hai).
 [ "$(grep -c 'define static_assert' "$RTW88/main.h")" -eq 0 ] \
   || die "rtw88 main.h static_assert already defined"
 grep -q '^#include <linux/version.h>$' "$RTW88/main.h" \
   || die "rtw88 main.h version.h anchor missing"
 sed -i '/^#include <linux\/version.h>$/a\
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)\
-#define static_assert(expr) BUILD_BUG_ON(!(expr))\
+#define static_assert(expr) _Static_assert(expr, #expr)\
 #endif' "$RTW88/main.h"
 [ "$(grep -c 'define static_assert' "$RTW88/main.h")" -eq 1 ] \
   || die "rtw88 static_assert shim insert failed"
