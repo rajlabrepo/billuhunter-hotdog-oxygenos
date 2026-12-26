@@ -1040,6 +1040,7 @@ rm -rf drivers/net/wireguard && cp -r "$WORK/wg/drivers/net/wireguard" drivers/n
 grep -q "^config WIREGUARD" drivers/net/Kconfig || printf 'config WIREGUARD\n\ttristate "WireGuard"\n\tdefault y\n' >> drivers/net/Kconfig
 grep -q "wireguard" drivers/net/Makefile || echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> drivers/net/Makefile
 echo "CONFIG_WIREGUARD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+git -C "$WORK/donor-ksu" archive 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 include/uapi/linux/wireguard.h | tar -x -C . || die "wireguard uapi extract failed"
 say "WireGuard layer done"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
