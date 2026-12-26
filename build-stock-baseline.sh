@@ -2319,6 +2319,26 @@ ext_cp "$EXT/rtl8188fu/rtl8188fu.ko"
 MT76="$WORK/vendor-qcacld/mt76"
 [ -d "$MT76" ] || die "mt76 missing in vendor bundle"
 grep -q "linux/kernel.h" "$MT76/agg-rx.c" || sed -i 's|#include <linux/overflow.h>|#include <linux/kernel.h>\n#include <linux/overflow.h>|' "$MT76/agg-rx.c" || true
+# mt76 usb.c sg_init_marker newer-kernel helper; pristine 4.14 me
+# nahi (sg_mark_end hai). Bundle ka patched header build me include
+# nahi hota, isliye usb.c me hi chhota shim (upstream semantics:
+# last entry par sg_mark_end).
+[ "$(grep -c 'sg_init_marker' "$MT76/usb.c")" -eq 2 ] \
+  || die "mt76 usb.c sg_init_marker use count != 2"
+grep -q '^#include "dma.h"$' "$MT76/usb.c" \
+  || die "mt76 usb.c dma.h anchor missing"
+sed -i '/^#include "dma.h"$/a\
+#include <linux/version.h>\
+#include <linux/scatterlist.h>\
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 15, 0)\
+static inline void sg_init_marker(struct scatterlist *sgl,\
+				  unsigned int nents)\
+{\
+	sg_mark_end(\&sgl[nents - 1]);\
+}\
+#endif' "$MT76/usb.c"
+[ "$(grep -c 'static inline void sg_init_marker' "$MT76/usb.c")" -eq 1 ] \
+  || die "mt76 sg_init_marker shim insert failed"
 ext_make "$MT76" CONFIG_MT76_CORE=m CONFIG_MT76_USB=m CONFIG_MT76x0U=m CONFIG_MT76x2_COMMON=m CONFIG_MT76x2U=m
 for m in mt76 mt76-usb mt76x0 mt76x2-common mt76x2u; do
   f=$(find "$MT76" -name "$m.ko" | head -1); [ -n "$f" ] || die "mt76 module $m.ko missing"

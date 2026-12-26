@@ -353,7 +353,7 @@ BHUSB
 done
 
 # --- Install summary (v3.7) ---
-TOTAL=$((NAUTO + NMAN + NBACK + NROOT + FWKEPT))
+TOTAL=$((NAUTO + NMAN + NROOT + FWKEPT))
 ui_print " "
 ui_print "====================================="
 ui_print "BilluHunter NetHunter Modules - Install Complete"
