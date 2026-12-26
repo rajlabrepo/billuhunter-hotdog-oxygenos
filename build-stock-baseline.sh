@@ -1027,6 +1027,31 @@ test "$(grep -c "EXPORT_SYMBOL(switch_headset_state)" drivers/input/touchscreen/
 ! grep -q "tp_gesture_enable_flag_oncell\|tp_fp_enable_flag" kernel/oplus_link_stubs.c || die "retired touch stub still present"
 say "L-R2 touch4+FP3 vendor replace done"
 
+# L-R6c FW_UPDATE: vendor touchpanel/kernelFwUpdate tree (4 files),
+# pristine drivers/base wiring pehle se hai (Kconfig source + Makefile
+# obj line), sirf broken symlink ki jagah asal tree + stock =y config.
+# Takraav pre-check: request_firmware_select ki weak definition
+# oplus_vooc.c me hai, asal definition use override karegi; script
+# stub/compat me ye symbol nahi hai.
+! grep -q "request_firmware_select" kernel/oplus_link_stubs.c || die "fw_update symbol in link stubs"
+FWSRC="$WORK/donor-vendor/vendor/oplus/kernel/touchpanel/kernelFwUpdate"
+rm -rf drivers/base/kernelFwUpdate
+mkdir -p drivers/base/kernelFwUpdate
+for spec in "Kconfig 288" "Makefile 129" "kernelFwUpdate.c 3210" "kernelFwUpdate.h 282"; do
+  set -- $spec
+  test -s "$FWSRC/$1" || die "vendor FW_UPDATE file missing: $1"
+  test "$(stat -c%s "$FWSRC/$1")" = "$2" || die "vendor FW_UPDATE size mismatch: $1"
+  cp "$FWSRC/$1" "drivers/base/kernelFwUpdate/$1" || die "vendor FW_UPDATE copy failed: $1"
+  test "$(stat -c%s "drivers/base/kernelFwUpdate/$1")" = "$2" || die "vendor FW_UPDATE copied size mismatch: $1"
+done
+grep -q "config OPLUS_FW_UPDATE" drivers/base/kernelFwUpdate/Kconfig || die "OPLUS_FW_UPDATE Kconfig missing"
+grep -q "oplus_bsp_fw_update" drivers/base/kernelFwUpdate/Makefile || die "fw_update Makefile obj missing"
+grep -q "EXPORT_SYMBOL(request_firmware_select)" drivers/base/kernelFwUpdate/kernelFwUpdate.c || die "request_firmware_select EXPORT missing"
+grep -q 'source "drivers/base/kernelFwUpdate/Kconfig"' drivers/base/Kconfig || die "drivers/base Kconfig fw wiring missing"
+grep -q "kernelFwUpdate/" drivers/base/Makefile || die "drivers/base Makefile fw wiring missing"
+echo "CONFIG_OPLUS_FW_UPDATE=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "L-R6c FW_UPDATE vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1170,6 +1195,8 @@ grep -q "^CONFIG_MMAP_LOCK_OPT=y" "$WORK/out-obj/.config" || die "CONFIG_MMAP_LO
 grep "^CONFIG_MMAP_LOCK_OPT=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_OPLUS_KEVENT_UPLOAD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_KEVENT_UPLOAD not set in final .config"
 grep "^CONFIG_OPLUS_KEVENT_UPLOAD=" "$WORK/out-obj/.config"
+grep -q "^CONFIG_OPLUS_FW_UPDATE=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FW_UPDATE not =y in final .config"
+grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_KSU_SUSFS=y" "$WORK/out-obj/.config" || die "CONFIG_KSU_SUSFS not set in final .config"
