@@ -1393,6 +1393,12 @@ for cfg in CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_BLOCK_DEFERRED_RESUME CONFIG_M
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config"
 done
 grep -q "^CONFIG_MMC_TEST=m" "$WORK/out-obj/.config" || die "CONFIG_MMC_TEST not =m in final .config"
+# L-V2 gain lock: MMC=y khulne se fragment ke 5 dropped symbol exact hue
+# (audit 784->789, dropped 23->18); ye gain chup-chaap wapas na jaye.
+grep -q "^CONFIG_BRCMFMAC_SDIO=y" "$WORK/out-obj/.config" || die "CONFIG_BRCMFMAC_SDIO not =y in final .config"
+for cfg in CONFIG_MMC_REALTEK_USB CONFIG_MMC_USHC CONFIG_MMC_VUB300 CONFIG_RSI_SDIO; do
+  grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config"
+done
 for cfg in CONFIG_MMC_SDHCI_PCI CONFIG_MMC_RING_BUFFER; do
   grep -Eq "^$cfg=[ym]" "$WORK/out-obj/.config" && die "$cfg stock-off toota"
 done
@@ -1418,9 +1424,9 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   say "Vendor layer-1 config OK: $cfg"
 done
 grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
-grep -q "^final .config exact-match: 784$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 784"
+grep -q "^final .config exact-match: 789$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 789"
 grep -q "^changed: 3$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 3"
-grep -q "^dropped/absent: 23$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 23"
+grep -q "^dropped/absent: 18$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 18"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
