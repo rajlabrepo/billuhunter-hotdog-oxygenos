@@ -1184,7 +1184,7 @@ UFSSRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/ufs"
 [ -d "$UFSSRC" ] || die "vendor ufs tree missing"
 rm -rf drivers/scsi/oufs
 cp -r "$UFSSRC" drivers/scsi/oufs || die "drivers/scsi/oufs copy failed"
-test "$(find drivers/scsi/oufs -type f | wc -l)" = "35" || die "ufs file count != 35"
+test "$(find drivers/scsi/oufs -type f | wc -l)" = "36" || die "ufs file count != 36"
 for spec in "Kconfig 6725" "Makefile 788" "tc-dwc-g210-pci.c 4602" "tc-dwc-g210-pltfrm.c 3040" "tc-dwc-g210.c 9647" "tc-dwc-g210.h 523" "ufs-debugfs.c 48462" "ufs-debugfs.h 2165" "ufs-qcom-debugfs.c 10333" "ufs-qcom-debugfs.h 732" "ufs-qcom.c 74439" "ufs-qcom.h 11723" "ufs.h 18700" "ufs_quirks.h 5723" "ufs_test.c 40283" "ufsfeature.c 19465" "ufsfeature.h 8487" "ufshcd-crypto-qti.c 9973" "ufshcd-crypto-qti.h 1853" "ufshcd-crypto.c 13556" "ufshcd-crypto.h 4424" "ufshcd-dwc.c 4288" "ufshcd-dwc.h 701" "ufshcd-pci.c 6018" "ufshcd-pltfrm.c 14425" "ufshcd-pltfrm.h 1445" "ufshcd.c 327923" "ufshcd.h 49609" "ufshci-dwc.h 876" "ufshci.h 16194" "ufshpb.c 94686" "ufshpb.h 8639" "ufstw-ddrv.c 12287" "ufstw.c 47857" "ufstw.h 4582" "unipro.h 8748"; do
   set -- $spec
   test -s "drivers/scsi/oufs/$1" || die "ufs file missing: $1"
