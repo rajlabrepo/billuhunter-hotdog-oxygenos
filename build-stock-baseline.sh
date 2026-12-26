@@ -2138,6 +2138,74 @@ grep -q "negative_advice)(struct sock" include/net/dst_ops.h || die "CVE-2024-36
 grep -q "CVE-2023-54214" net/bluetooth/l2cap_sock.c || die "CVE-2023-54214 fix missing"
 say "security S2 2 CVE patch done"
 
+# Toggle batch (Sir order 2026-12-27 01:27 IST, dono-Muse sahmati):
+# iowait_boost_enable node, default ON = stock behaviour. Charge/GPU/
+# sound toggles are userspace (pack-skeleton/bh-toggles.sh, default
+# OFF/stock); sound via stock mixer controls, no audio techpack rebuild.
+python3 - <<'PYEOF'
+import sys
+def rep(path, old, new):
+    s = open(path).read()
+    n = s.count(old)
+    if n != 1:
+        sys.exit(f"anchor count {n} != 1 in {path}: {old[:80]!r}")
+    open(path, 'w').write(s.replace(old, new, 1))
+F = 'kernel/sched/cpufreq_schedutil.c'
+rep(F, '\tbool pl;\n};\n',
+    '\tbool pl;\n\tbool iowait_boost_enable;\n};\n')
+rep(F, 'static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,\n'
+       '\t\t\t\t   unsigned int flags)\n{\n'
+       '\tif (flags & SCHED_CPUFREQ_IOWAIT) {\n',
+    'static void sugov_set_iowait_boost(struct sugov_cpu *sg_cpu, u64 time,\n'
+    '\t\t\t\t   unsigned int flags)\n{\n'
+    '\tif (!sg_cpu->sg_policy->tunables->iowait_boost_enable) {\n'
+    '\t\tsg_cpu->iowait_boost = 0;\n'
+    '\t\tsg_cpu->iowait_boost_pending = false;\n'
+    '\t\treturn;\n'
+    '\t}\n'
+    '\n'
+    '\tif (flags & SCHED_CPUFREQ_IOWAIT) {\n')
+rep(F, 'static struct governor_attr pl = __ATTR_RW(pl);\n',
+    'static ssize_t iowait_boost_enable_show(struct gov_attr_set *attr_set,\n'
+    '\t\t\t\t\tchar *buf)\n'
+    '{\n'
+    '\tstruct sugov_tunables *tunables = to_sugov_tunables(attr_set);\n'
+    '\n'
+    '\treturn scnprintf(buf, PAGE_SIZE, "%u\\n",\n'
+    '\t\t\t tunables->iowait_boost_enable);\n'
+    '}\n'
+    '\n'
+    'static ssize_t iowait_boost_enable_store(struct gov_attr_set *attr_set,\n'
+    '\t\t\t\t\t const char *buf, size_t count)\n'
+    '{\n'
+    '\tstruct sugov_tunables *tunables = to_sugov_tunables(attr_set);\n'
+    '\n'
+    '\tif (kstrtobool(buf, &tunables->iowait_boost_enable))\n'
+    '\t\treturn -EINVAL;\n'
+    '\n'
+    '\treturn count;\n'
+    '}\n'
+    '\n'
+    'static struct governor_attr pl = __ATTR_RW(pl);\n'
+    'static struct governor_attr iowait_boost_enable =\n'
+    '\t__ATTR_RW(iowait_boost_enable);\n')
+rep(F, '\t&pl.attr,\n\tNULL\n',
+    '\t&pl.attr,\n\t&iowait_boost_enable.attr,\n\tNULL\n')
+rep(F, '\tcached->pl = tunables->pl;\n',
+    '\tcached->pl = tunables->pl;\n'
+    '\tcached->iowait_boost_enable = tunables->iowait_boost_enable;\n')
+rep(F, '\ttunables->pl = cached->pl;\n',
+    '\ttunables->pl = cached->pl;\n'
+    '\ttunables->iowait_boost_enable = cached->iowait_boost_enable;\n')
+rep(F, '\ttunables->hispeed_freq = 0;\n',
+    '\ttunables->hispeed_freq = 0;\n'
+    '\ttunables->iowait_boost_enable = true;\n')
+print('[baseline] toggle batch iowait_boost_enable node done')
+PYEOF
+grep -q "iowait_boost_enable = true" kernel/sched/cpufreq_schedutil.c || die "iowait default ON missing"
+grep -q "__ATTR_RW(iowait_boost_enable)" kernel/sched/cpufreq_schedutil.c || die "iowait attr missing"
+say "toggle batch iowait node done (default ON, stock behaviour)"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -2909,6 +2977,13 @@ grep -q '^versionCode=1$' "$PACK/module.prop" || die "module versionCode != 1"
 grep -q '^description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22$' "$PACK/module.prop" \
   || die "module description mismatch"
 grep -q 'K E R N E L   M O D U L E S' "$PACK/customize.sh" || die "module banner line missing"
+[ -f "$PACK/bh-toggles.sh" ] || die "bh-toggles.sh missing in pack"
+sh -n "$PACK/bh-toggles.sh" || die "bh-toggles.sh syntax check failed"
+grep -q "charge-limit" "$PACK/bh-toggles.sh" || die "bh-toggles charge-limit missing"
+grep -q "bh-toggles" "$PACK/service.sh" || die "service.sh bh-toggles hook missing"
+grep -q "TOGGLES" "$PACK/README.txt" || die "README TOGGLES section missing"
+grep -aq "iowait_boost_enable" "$WORK/out/Image" || die "iowait_boost_enable string missing in Image"
+say "toggle batch pack assert PASS (bh-toggles.sh + iowait string in Image)"
 grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind missing"
 cp -a --no-preserve=ownership "$REPO_DIR/ak3-template" "$AK3"
 cp "$WORK/out/Image" "$AK3/Image" || die "Image missing for kernel zip"

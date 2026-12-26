@@ -39,6 +39,15 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') nh-fwbind(integrated): $*" >> $LOG; }
 
 log "=== start (pid $$, integrated final-pack) ==="
 
+# --- bh-toggles charge-limit daemon (default OFF/stock) ---
+# Runs only if the user created the charge-limit config; otherwise
+# nothing starts and charging stays stock. Background, fail-safe in
+# bh-toggles.sh restores input_suspend=0 on exit/off.
+if [ -f /data/local/billuhunter/charge-limit.conf ] && [ -f "$MODDIR/bh-toggles.sh" ]; then
+  log "bh-toggles: charge-limit config present, starting daemon"
+  sh "$MODDIR/bh-toggles.sh" charge-daemon >> $LOGDIR/bh-toggles.log 2>&1 &
+fi
+
 # --- QCACLD Option B per-boot proof (OxygenOS F.22, 2026-12-24) ---
 # Stock F.22 driver is 5.2.022.4J; our patched driver is 5.1-generation.
 # If the stock version loaded, the post-fs-data bind missed its window
