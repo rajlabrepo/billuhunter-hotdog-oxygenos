@@ -1954,6 +1954,190 @@ grep -q "IW_MAX_FREQUENCIES" net/wireless/scan.c || die "CVE-2024-41072 fix miss
 grep -q "l2cap_chan_hold_unless_zero" net/bluetooth/l2cap_core.c || die "CVE-2023-53827 fix missing"
 say "security S1 5 CVE patch done"
 
+# Security S2 batch (dono-Muse sahmati 2026-12-27, proposal
+# security-s2-proposal-2026-12-27.md): CVE-2024-36971 refcount-exact
+# adaptation (cache-clear helper, sk_dst_reset nahi - double-put
+# bachaav) + CVE-2023-54214 callback state check (chan_send recheck
+# barkaraar). Hardening config is batch se bahar. Headline untouched.
+python3 - <<'PYEOF'
+import sys
+def rep(path, old, new):
+    s = open(path).read()
+    n = s.count(old)
+    if n != 1:
+        sys.exit(f"anchor count {n} != 1 in {path}: {old[:80]!r}")
+    open(path, 'w').write(s.replace(old, new))
+
+# CVE-2024-36971: dst_negative_advice UAF - cache pehle saaf, release
+# baad me (upstream 92f1655aa2b2 adaptation, refcount ginti wahi).
+rep('include/net/dst_ops.h',
+    '\tstruct dst_entry *\t(*negative_advice)(struct dst_entry *);\n',
+    '\tvoid\t\t\t(*negative_advice)(struct sock *sk,\n'
+    '\t\t\t\t\t   struct dst_entry *dst);\n')
+rep('include/net/sock.h',
+    'static inline void dst_negative_advice(struct sock *sk)\n'
+    '{\n'
+    '\tstruct dst_entry *ndst, *dst = __sk_dst_get(sk);\n'
+    '\n'
+    '\tsk_rethink_txhash(sk);\n'
+    '\n'
+    '\tif (dst && dst->ops->negative_advice) {\n'
+    '\t\tndst = dst->ops->negative_advice(dst);\n'
+    '\n'
+    '\t\tif (ndst != dst) {\n'
+    '\t\t\trcu_assign_pointer(sk->sk_dst_cache, ndst);\n'
+    '\t\t\tsk_tx_queue_clear(sk);\n'
+    '\t\t\tsk->sk_dst_pending_confirm = 0;\n'
+    '\t\t}\n'
+    '\t}\n'
+    '}\n',
+    '/* Clear sk_dst_cache without releasing the dst: the caller owns\n'
+    ' * the single release. CVE-2024-36971 adaptation - sk_dst_reset()\n'
+    ' * would release again (double-put on ipv6 RTF_CACHE path). */\n'
+    'static inline void sk_dst_cache_clear(struct sock *sk)\n'
+    '{\n'
+    '\tsk_tx_queue_clear(sk);\n'
+    '\tsk->sk_dst_pending_confirm = 0;\n'
+    '\txchg((__force struct dst_entry **)&sk->sk_dst_cache, NULL);\n'
+    '}\n'
+    '\n'
+    'static inline void dst_negative_advice(struct sock *sk)\n'
+    '{\n'
+    '\tstruct dst_entry *dst = __sk_dst_get(sk);\n'
+    '\n'
+    '\tsk_rethink_txhash(sk);\n'
+    '\n'
+    '\tif (dst && dst->ops->negative_advice)\n'
+    '\t\tdst->ops->negative_advice(sk, dst);\n'
+    '}\n')
+rep('net/ipv4/route.c',
+    'static struct dst_entry *ipv4_negative_advice(struct dst_entry *dst);\n',
+    'static void ipv4_negative_advice(struct sock *sk, struct dst_entry *dst);\n')
+rep('net/ipv4/route.c',
+    'static struct dst_entry *ipv4_negative_advice(struct dst_entry *dst)\n'
+    '{\n'
+    '\tstruct rtable *rt = (struct rtable *)dst;\n'
+    '\tstruct dst_entry *ret = dst;\n'
+    '\n'
+    '\tif (rt) {\n'
+    '\t\tif (dst->obsolete > 0) {\n'
+    '\t\t\tip_rt_put(rt);\n'
+    '\t\t\tret = NULL;\n'
+    '\t\t} else if ((rt->rt_flags & RTCF_REDIRECTED) ||\n'
+    '\t\t\t   rt->dst.expires) {\n'
+    '\t\t\tip_rt_put(rt);\n'
+    '\t\t\tret = NULL;\n'
+    '\t\t}\n'
+    '\t}\n'
+    '\treturn ret;\n'
+    '}\n',
+    'static void ipv4_negative_advice(struct sock *sk, struct dst_entry *dst)\n'
+    '{\n'
+    '\tstruct rtable *rt = (struct rtable *)dst;\n'
+    '\n'
+    '\tif (rt && (dst->obsolete > 0 ||\n'
+    '\t\t   (rt->rt_flags & RTCF_REDIRECTED) || rt->dst.expires)) {\n'
+    '\t\tsk_dst_cache_clear(sk);\n'
+    '\t\tip_rt_put(rt);\n'
+    '\t}\n'
+    '}\n')
+rep('net/ipv6/route.c',
+    'static struct dst_entry *ip6_negative_advice(struct dst_entry *);\n',
+    'static void ip6_negative_advice(struct sock *, struct dst_entry *);\n')
+rep('net/ipv6/route.c',
+    'static struct dst_entry *ip6_negative_advice(struct dst_entry *dst)\n'
+    '{\n'
+    '\tstruct rt6_info *rt = (struct rt6_info *) dst;\n'
+    '\n'
+    '\tif (rt) {\n'
+    '\t\tif (rt->rt6i_flags & RTF_CACHE) {\n'
+    '\t\t\tif (rt6_check_expired(rt)) {\n'
+    '\t\t\t\tip6_del_rt(rt);\n'
+    '\t\t\t\tdst = NULL;\n'
+    '\t\t\t}\n'
+    '\t\t} else {\n'
+    '\t\t\tdst_release(dst);\n'
+    '\t\t\tdst = NULL;\n'
+    '\t\t}\n'
+    '\t}\n'
+    '\treturn dst;\n'
+    '}\n',
+    'static void ip6_negative_advice(struct sock *sk, struct dst_entry *dst)\n'
+    '{\n'
+    '\tstruct rt6_info *rt = (struct rt6_info *) dst;\n'
+    '\n'
+    '\tif (rt) {\n'
+    '\t\tif (rt->rt6i_flags & RTF_CACHE) {\n'
+    '\t\t\tif (rt6_check_expired(rt)) {\n'
+    '\t\t\t\tsk_dst_cache_clear(sk);\n'
+    '\t\t\t\tip6_del_rt(rt);\n'
+    '\t\t\t}\n'
+    '\t\t} else {\n'
+    '\t\t\tsk_dst_cache_clear(sk);\n'
+    '\t\t\tdst_release(dst);\n'
+    '\t\t}\n'
+    '\t}\n'
+    '}\n')
+rep('net/xfrm/xfrm_policy.c',
+    'static struct dst_entry *xfrm_negative_advice(struct dst_entry *dst)\n'
+    '{\n'
+    '\tif (dst) {\n'
+    '\t\tif (dst->obsolete) {\n'
+    '\t\t\tdst_release(dst);\n'
+    '\t\t\tdst = NULL;\n'
+    '\t\t}\n'
+    '\t}\n'
+    '\treturn dst;\n'
+    '}\n',
+    'static void xfrm_negative_advice(struct sock *sk, struct dst_entry *dst)\n'
+    '{\n'
+    '\tif (dst && dst->obsolete) {\n'
+    '\t\tsk_dst_cache_clear(sk);\n'
+    '\t\tdst_release(dst);\n'
+    '\t}\n'
+    '}\n')
+rep('net/decnet/dn_route.c',
+    'static struct dst_entry *dn_dst_negative_advice(struct dst_entry *);\n',
+    'static void dn_dst_negative_advice(struct sock *, struct dst_entry *);\n')
+rep('net/decnet/dn_route.c',
+    'static struct dst_entry *dn_dst_negative_advice(struct dst_entry *dst)\n'
+    '{\n'
+    '\tdst_release(dst);\n'
+    '\treturn NULL;\n'
+    '}\n',
+    'static void dn_dst_negative_advice(struct sock *sk, struct dst_entry *dst)\n'
+    '{\n'
+    '\tsk_dst_cache_clear(sk);\n'
+    '\tdst_release(dst);\n'
+    '}\n')
+
+# CVE-2023-54214: L2CAP alloc callback relock ke baad state check
+# (upstream df5703348813 adaptation, chan_send recheck barkaraar).
+rep('net/bluetooth/l2cap_sock.c',
+    '\tskb = bt_skb_send_alloc(sk, hdr_len + len, nb, &err);\n'
+    '\tl2cap_chan_lock(chan);\n'
+    '\n'
+    '\tif (!skb)\n'
+    '\t\treturn ERR_PTR(err);\n',
+    '\tskb = bt_skb_send_alloc(sk, hdr_len + len, nb, &err);\n'
+    '\tl2cap_chan_lock(chan);\n'
+    '\n'
+    '\t/* Disconnect while waiting for allocation: chan->conn may be\n'
+    '\t * gone, do not hand the skb to PDU creation (CVE-2023-54214). */\n'
+    '\tif (chan->state != BT_CONNECTED) {\n'
+    '\t\tkfree_skb(skb);\n'
+    '\t\treturn ERR_PTR(-ENOTCONN);\n'
+    '\t}\n'
+    '\n'
+    '\tif (!skb)\n'
+    '\t\treturn ERR_PTR(err);\n')
+print('[baseline] security S2 2 CVE patch done')
+PYEOF
+grep -q "sk_dst_cache_clear" include/net/sock.h || die "CVE-2024-36971 helper missing"
+grep -q "negative_advice)(struct sock" include/net/dst_ops.h || die "CVE-2024-36971 signature missing"
+grep -q "CVE-2023-54214" net/bluetooth/l2cap_sock.c || die "CVE-2023-54214 fix missing"
+say "security S2 2 CVE patch done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
