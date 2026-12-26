@@ -1199,6 +1199,36 @@ grep -Eq 'obj-\$\(CONFIG_SCSI_UFS_QCOM\)[[:space:]]*\+=[[:space:]]*ufs-qcom\.o' 
 grep -q "^config PHY_QCOM_UFS" drivers/phy/qualcomm/Kconfig || die "PHY_QCOM_UFS pristine symbol missing"
 say "L-V1 UFS vendor tree done"
 
+# L-V2 MMC+PWRSEQ official tree: stock =y (SD/SDIO host, sdhci-msm),
+# MMC_TEST=m. Pristine wiring pehle se: drivers/Kconfig ommc source +
+# drivers/Makefile obj-y ommc/ (TARGET_PRODUCT != qssi branch).
+# Vendor ommc/Kconfig andar pristine drivers/mmc/core+host Kconfig
+# source karta hai: symbol pristine se, code ommc tree se. Defconfig
+# me stock MMC lines pehle se hain, stub Kconfig ki wajah se drop
+# hoti thi; config append nahi, sirf tree copy. MMC_BLOCK/PWRSEQ
+# dono default y, SDHCI_MSM select IO_ACCESSORS. Default-on audit:
+# baaki default-y symbol PCI/arch depends se off. EnvConfig
+# OPLUS_FEATURE_EMMC_DRIVER macro gate hai, CONFIG bypass nahi.
+# Stub/compat me mmc/pwrseq/sdhci symbol 0.
+MMCSRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/mmc"
+[ -d "$MMCSRC" ] || die "vendor mmc tree missing"
+rm -rf drivers/ommc
+cp -r "$MMCSRC" drivers/ommc || die "drivers/ommc copy failed"
+test "$(find drivers/ommc -type f | wc -l)" = "154" || die "mmc file count != 154"
+for spec in "Kconfig 615" "Makefile 119" "core/Kconfig 4649" "core/Makefile 740" "host/Kconfig 29267" "host/Makefile 4061"; do
+  set -- $spec
+  test -s "drivers/ommc/$1" || die "mmc file missing: $1"
+  test "$(stat -c%s "drivers/ommc/$1")" = "$2" || die "mmc size mismatch: $1"
+done
+grep -q '^source "drivers/ommc/Kconfig"' drivers/Kconfig || die "ommc Kconfig wiring missing"
+grep -Eq 'obj-y[[:space:]]*\+=[[:space:]]*ommc/' drivers/Makefile || die "ommc Makefile wiring missing"
+grep -q '^source "drivers/mmc/core/Kconfig"' drivers/ommc/Kconfig || die "ommc core Kconfig source missing"
+grep -q '^source "drivers/mmc/host/Kconfig"' drivers/ommc/Kconfig || die "ommc host Kconfig source missing"
+grep -Eq 'obj-\$\(CONFIG_MMC\)[[:space:]]*\+=[[:space:]]*core/' drivers/ommc/Makefile || die "ommc core obj missing"
+grep -q "^config MMC_SDHCI_MSM" drivers/mmc/host/Kconfig || die "MMC_SDHCI_MSM pristine symbol missing"
+grep -q "^config PWRSEQ_EMMC" drivers/mmc/core/Kconfig || die "PWRSEQ_EMMC pristine symbol missing"
+say "L-V2 MMC vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1357,6 +1387,13 @@ for cfg in CONFIG_SCSI_UFSHCD CONFIG_SCSI_UFSHCD_PLATFORM CONFIG_SCSI_UFS_QCOM C
 done
 grep -q "^# CONFIG_UFSFEATURE is not set" "$WORK/out-obj/.config" || die "CONFIG_UFSFEATURE stock-off toota"
 for cfg in CONFIG_UFSHPB CONFIG_UFSTW CONFIG_SCSI_UFS_TEST CONFIG_SCSI_UFSHCD_PCI; do
+  grep -Eq "^$cfg=[ym]" "$WORK/out-obj/.config" && die "$cfg stock-off toota"
+done
+for cfg in CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_BLOCK_DEFERRED_RESUME CONFIG_MMC_CLKGATE CONFIG_MMC_PARANOID_SD_INIT CONFIG_MMC_PERF_PROFILING CONFIG_MMC_SDHCI CONFIG_MMC_SDHCI_IO_ACCESSORS CONFIG_MMC_SDHCI_MSM CONFIG_MMC_SDHCI_PLTFM CONFIG_PWRSEQ_EMMC CONFIG_PWRSEQ_SIMPLE; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config"
+done
+grep -q "^CONFIG_MMC_TEST=m" "$WORK/out-obj/.config" || die "CONFIG_MMC_TEST not =m in final .config"
+for cfg in CONFIG_MMC_SDHCI_PCI CONFIG_MMC_RING_BUFFER; do
   grep -Eq "^$cfg=[ym]" "$WORK/out-obj/.config" && die "$cfg stock-off toota"
 done
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
