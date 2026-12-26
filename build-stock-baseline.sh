@@ -1052,6 +1052,30 @@ grep -q "kernelFwUpdate/" drivers/base/Makefile || die "drivers/base Makefile fw
 echo "CONFIG_OPLUS_FW_UPDATE=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "L-R6c FW_UPDATE vendor tree done"
 
+# L-R3 AW8697 vendor tree: donor tree (compile-PASS, alag version)
+# official vendor pin tree se replace, 6/6 file diff. Kconfig symbol
+# AW8697_HAPTIC hi hai, tristate bina default, extra symbol nahi;
+# Makefile obj aw8697.o wiring se match. Takraav pre-check: stub me
+# aw8697 symbol nahi hona chahiye.
+! grep -qi "aw8697" kernel/oplus_link_stubs.c || die "aw8697 symbol in link stubs"
+AWSRC="$WORK/donor-vendor/vendor/oplus/kernel/vibrator/aw8697_haptic"
+test -d drivers/misc/aw8697_haptic || die "donor aw8697 tree missing"
+rm -rf drivers/misc/aw8697_haptic
+mkdir -p drivers/misc/aw8697_haptic
+for spec in "Kconfig 175" "Makefile 291" "aw8697.c 360486" "aw8697.h 18675" "aw8697_config.h 429" "aw8697_reg.h 25884"; do
+  set -- $spec
+  test -s "$AWSRC/$1" || die "vendor AW8697 file missing: $1"
+  test "$(stat -c%s "$AWSRC/$1")" = "$2" || die "vendor AW8697 size mismatch: $1"
+  cp "$AWSRC/$1" "drivers/misc/aw8697_haptic/$1" || die "vendor AW8697 copy failed: $1"
+  test "$(stat -c%s "drivers/misc/aw8697_haptic/$1")" = "$2" || die "vendor AW8697 copied size mismatch: $1"
+done
+test "$(grep -c "^config " drivers/misc/aw8697_haptic/Kconfig)" = "1" || die "AW8697 Kconfig extra symbol"
+grep -q "^config AW8697_HAPTIC" drivers/misc/aw8697_haptic/Kconfig || die "AW8697_HAPTIC Kconfig missing"
+grep -q "obj-\$(CONFIG_AW8697_HAPTIC) += aw8697.o" drivers/misc/aw8697_haptic/Makefile || die "aw8697 Makefile obj missing"
+grep -q 'obj-$(CONFIG_AW8697_HAPTIC) += aw8697_haptic/' drivers/misc/Makefile || die "drivers/misc Makefile aw8697 wiring missing"
+grep -q 'source "drivers/misc/aw8697_haptic/Kconfig"' drivers/misc/Kconfig || die "drivers/misc Kconfig aw8697 wiring missing"
+say "L-R3 AW8697 vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
