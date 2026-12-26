@@ -1127,6 +1127,27 @@ grep -q "^config F2FS_BD_STAT" fs/of2fs/Kconfig || die "of2fs BD_STAT symbol mis
 grep -Eq 'obj-\$\(CONFIG_F2FS_FS\)[[:space:]]*\+=[[:space:]]*f2fs\.o' fs/of2fs/Makefile || die "of2fs Makefile obj missing"
 say "L-R5 OF2FS vendor tree done"
 
+# L-R6a DNS_HOOK official tree: stock CONFIG_OPLUS_FEATURE_DNS_HOOK=y,
+# STATS_CALC stock off. Pristine wiring pehle se: net/Kconfig source +
+# net/Makefile obj-y oplus_modules/. Dono tristate, default nahi;
+# EnvConfig gate nahi, stub/compat me dns_hook 0.
+DNSRC="$WORK/donor-vendor/vendor/oplus/kernel/network"
+[ -d "$DNSRC" ] || die "vendor network tree missing"
+rm -rf net/oplus_modules
+cp -r "$DNSRC" net/oplus_modules || die "net/oplus_modules copy failed"
+test "$(find net/oplus_modules -type f | wc -l)" = "8" || die "network file count != 8"
+for spec in "Kconfig 198" "Makefile 348" "oplus_dns_hook/Kconfig 236" "oplus_dns_hook/Makefile 108" "oplus_dns_hook/oplus_dns_hook.c 23701" "oplus_stats_calc/Kconfig 218" "oplus_stats_calc/Makefile 112" "oplus_stats_calc/oplus_stats_calc.c 11207"; do
+  set -- $spec
+  test -s "net/oplus_modules/$1" || die "network file missing: $1"
+  test "$(stat -c%s "net/oplus_modules/$1")" = "$2" || die "network size mismatch: $1"
+done
+grep -q '^source "net/oplus_modules/Kconfig"' net/Kconfig || die "oplus_modules Kconfig wiring missing"
+grep -Eq 'obj-y[[:space:]]*\+=[[:space:]]*oplus_modules/' net/Makefile || die "oplus_modules Makefile wiring missing"
+grep -q "^config OPLUS_FEATURE_DNS_HOOK" net/oplus_modules/oplus_dns_hook/Kconfig || die "DNS_HOOK Kconfig symbol missing"
+echo "CONFIG_OPLUS_FEATURE_DNS_HOOK=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "# CONFIG_OPLUS_FEATURE_STATS_CALC is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "L-R6a DNS_HOOK vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1276,6 +1297,8 @@ grep -q "^CONFIG_OPLUS_FW_UPDATE=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS
 grep -q "^CONFIG_OPLUS_FEATURE_OF2FS=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_OF2FS not =y in final .config"
 grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_FS not =y in final .config"
 grep -q "^CONFIG_F2FS_BD_STAT=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_BD_STAT not =y in final .config"
+grep -q "^CONFIG_OPLUS_FEATURE_DNS_HOOK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_DNS_HOOK not =y in final .config"
+grep -q "^# CONFIG_OPLUS_FEATURE_STATS_CALC is not set" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_STATS_CALC stock-off toota"
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
