@@ -1510,6 +1510,33 @@ grep -q "cpuidle_poll_time_limit" drivers/cpuidle/governor.c || die "teo poll ac
 grep -q "rating =	35" drivers/cpuidle/governors/teo.c || die "teo rating 35 missing"
 say "L-G2 Power done (boeffla hand-hunk, teo+poll adaptation)"
 
+# Charger 900mA SDP always-on, NO switch (Sir order 2026-12-03;
+# charger-constants-recount-proposal). Compiled set_sdp_current
+# oplus_battery_msm8150Q.c me hai, smb5-lib.c me nahi (VENDOR_EDIT
+# branch use exclude karta hai). Do anchor saath: 500->900 rewrite +
+# CHG_BASIC icl_options 900 case, warna register mode 500mA par cap
+# ho jata. Warp/VOOC/DCP/TypeC constants untouched, koi config nahi.
+python3 - <<'PYEOF'
+import pathlib
+c = pathlib.Path('drivers/power/oplus/charger_ic/oplus_battery_msm8150Q.c')
+ct = c.read_text()
+old1 = "\t/* power source is SDP */\n\tswitch (icl_ua) {"
+assert ct.count(old1) == 1, ct.count(old1)
+ct = ct.replace(old1, "\t/* BilluHunter: always-on 900mA SDP, no switch (Sir order) */\n"
+                      "\tif (icl_ua == USBIN_500MA)\n\t\ticl_ua = USBIN_900MA;\n"
+                      "\t/* power source is SDP */\n\tswitch (icl_ua) {")
+old2 = "#ifdef OPLUS_FEATURE_CHG_BASIC\n\tif (icl_ua <= USBIN_150MA)\n\t\ticl_options = 0;\n\telse\n\t\ticl_options = USB51_MODE_BIT;\n#endif"
+assert ct.count(old2) == 1, ct.count(old2)
+ct = ct.replace(old2, "#ifdef OPLUS_FEATURE_CHG_BASIC\n\tif (icl_ua <= USBIN_150MA)\n\t\ticl_options = 0;\n"
+                      "\telse if (icl_ua == USBIN_900MA)\n\t\ticl_options = CFG_USB3P0_SEL_BIT | USB51_MODE_BIT;\n"
+                      "\telse\n\t\ticl_options = USB51_MODE_BIT;\n#endif")
+assert ct.count("icl_ua = USBIN_900MA;") == 1
+assert ct.count("CFG_USB3P0_SEL_BIT | USB51_MODE_BIT") == 1
+c.write_text(ct)
+print('[baseline] 900mA SDP always-on done (no switch)')
+PYEOF
+say "Charger900 done (always-on SDP, no switch, Warp untouched)"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1718,6 +1745,11 @@ for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_K
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1/L-G2)"
 done
 grep -Eq "^CONFIG_AUTO_KPROFILES_FB=[ym]" "$WORK/out-obj/.config" && die "CONFIG_AUTO_KPROFILES_FB unexpectedly on (MSM_DRM wala hai)"
+# Charger900 lock: stock charger path =y barkarar, switch config absent.
+for cfg in CONFIG_OPLUS_SM8150R_CHARGER CONFIG_OPLUS_POWER_QCOM CONFIG_OPLUS_SMART_CHARGER_SUPPORT CONFIG_OPLUS_CHECK_CHARGERID_VOLT; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (Charger900)"
+done
+grep -Eq "^CONFIG_FAST_CHARGE=[ym]" "$WORK/out-obj/.config" && die "CONFIG_FAST_CHARGE unexpectedly on (no-switch order)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
