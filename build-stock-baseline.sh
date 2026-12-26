@@ -1758,6 +1758,202 @@ grep -q "delivered_ce" include/linux/tcp.h || die "BBR2 delivered_ce field missi
 grep -q "TCP_CONG_WANTS_CE_EVENTS" include/net/tcp.h || die "BBR2 WANTS_CE missing"
 say "big batch BBR2 deep port done"
 
+# Security S1 + tweak T1 batch (Sir order 2026-12-26/27, dono-Muse
+# sahmati, ek saath ek build): 5 CVE patch pristine par exact-anchor
+# python rep se. Charge-limit/GPU cap kernel change nahi (node stock
+# me, userspace live ke baad), S2 alag layer. Headline nahi chhedi.
+python3 - <<'PYEOF'
+import sys
+def rep(path, old, new):
+    s = open(path).read()
+    n = s.count(old)
+    if n != 1:
+        sys.exit(f"anchor count {n} != 1 in {path}: {old[:80]!r}")
+    open(path, 'w').write(s.replace(old, new))
+
+# CVE-2026-139281: u8 prev_nhoff wrap -> int (upstream 48d522b65fb0)
+rep('net/ipv6/netfilter/nf_conntrack_reasm.c',
+    '\tu8 prev_nhoff = netoff + offsetof(struct ipv6hdr, nexthdr);\n',
+    '\tint prev_nhoff = netoff + offsetof(struct ipv6hdr, nexthdr);\n')
+
+# CVE-2026-52910: reuseport cBPF prog free after RCU grace period
+# (upstream 18fc650ccd7f, 4.14 adaptation: classic prog type is
+# != BPF_PROG_TYPE_SOCKET_FILTER here; eBPF path already RCU-safe
+# via bpf_prog_put inside bpf_prog_destroy, untouched. Socket-close
+# path reuseport_free_rcu already runs in RCU callback, untouched.)
+rep('net/core/filter.c',
+    'static int __reuseport_attach_prog(struct bpf_prog *prog, struct sock *sk)\n',
+    'static void reuseport_prog_free_rcu(struct rcu_head *rcu)\n'
+    '{\n'
+    '\tstruct bpf_prog_aux *aux = container_of(rcu, struct bpf_prog_aux, rcu);\n'
+    '\tstruct bpf_prog *prog = aux->prog;\n'
+    '\n'
+    '\tbpf_release_orig_filter(prog);\n'
+    '\tbpf_prog_free(prog);\n'
+    '}\n'
+    '\n'
+    'static void reuseport_old_prog_free(struct bpf_prog *prog)\n'
+    '{\n'
+    '\tif (prog->type == BPF_PROG_TYPE_SOCKET_FILTER)\n'
+    '\t\tbpf_prog_destroy(prog);\n'
+    '\telse\n'
+    '\t\tcall_rcu(&prog->aux->rcu, reuseport_prog_free_rcu);\n'
+    '}\n'
+    '\n'
+    'static int __reuseport_attach_prog(struct bpf_prog *prog, struct sock *sk)\n')
+rep('net/core/filter.c',
+    '\told_prog = reuseport_attach_prog(sk, prog);\n'
+    '\tif (old_prog)\n'
+    '\t\tbpf_prog_destroy(old_prog);\n',
+    '\told_prog = reuseport_attach_prog(sk, prog);\n'
+    '\tif (old_prog)\n'
+    '\t\treuseport_old_prog_free(old_prog);\n')
+
+# CVE-2021-22555: x_tables compat pad OOB write (stable b29c457a6511):
+# drop pad memsets, zero whole blob in xt_alloc_table_info.
+rep('net/netfilter/x_tables.c',
+    '\tint pad, off = xt_compat_match_offset(match);\n',
+    '\tint off = xt_compat_match_offset(match);\n')
+rep('net/netfilter/x_tables.c',
+    '\tpad = XT_ALIGN(match->matchsize) - match->matchsize;\n'
+    '\tif (pad > 0)\n'
+    '\t\tmemset(m->data + match->matchsize, 0, pad);\n'
+    '\n',
+    '\n')
+rep('net/netfilter/x_tables.c',
+    '\tint pad, off = xt_compat_target_offset(target);\n',
+    '\tint off = xt_compat_target_offset(target);\n')
+rep('net/netfilter/x_tables.c',
+    '\tpad = XT_ALIGN(target->targetsize) - target->targetsize;\n'
+    '\tif (pad > 0)\n'
+    '\t\tmemset(t->data + target->targetsize, 0, pad);\n'
+    '\n',
+    '\n')
+rep('net/netfilter/x_tables.c',
+    '\tmemset(info, 0, sizeof(*info));\n',
+    '\tmemset(info, 0, sz);\n')
+
+# CVE-2024-41072: cfg80211 WEXT scan channel count check (4.19 b02ba9a0b55b)
+rep('net/wireless/scan.c',
+    '\twiphy = &rdev->wiphy;\n'
+    '\n'
+    '\t/* Determine number of channels, needed to allocate creq */\n',
+    '\twiphy = &rdev->wiphy;\n'
+    '\n'
+    '\tif (wreq && wreq->num_channels > IW_MAX_FREQUENCIES) {\n'
+    '\t\terr = -EINVAL;\n'
+    '\t\tgoto out;\n'
+    '\t}\n'
+    '\n'
+    '\t/* Determine number of channels, needed to allocate creq */\n')
+
+# CVE-2023-53827: L2CAP disconnect UAF (4.14.313 f2d38e77aa5f):
+# hold_unless_zero helper (absent in 4.14.180) + use in req/rsp.
+rep('net/bluetooth/l2cap_core.c',
+    'void l2cap_chan_put(struct l2cap_chan *c)\n'
+    '{\n'
+    '\tBT_DBG("chan %p orig refcnt %d", c, kref_read(&c->kref));\n'
+    '\n'
+    '\tkref_put(&c->kref, l2cap_chan_destroy);\n'
+    '}\n'
+    'EXPORT_SYMBOL_GPL(l2cap_chan_put);\n',
+    'void l2cap_chan_put(struct l2cap_chan *c)\n'
+    '{\n'
+    '\tBT_DBG("chan %p orig refcnt %d", c, kref_read(&c->kref));\n'
+    '\n'
+    '\tkref_put(&c->kref, l2cap_chan_destroy);\n'
+    '}\n'
+    'EXPORT_SYMBOL_GPL(l2cap_chan_put);\n'
+    '\n'
+    'bool l2cap_chan_hold_unless_zero(struct l2cap_chan *c)\n'
+    '{\n'
+    '\tBT_DBG("chan %p orig refcnt %d", c, kref_read(&c->kref));\n'
+    '\n'
+    '\treturn kref_get_unless_zero(&c->kref);\n'
+    '}\n')
+rep('include/net/bluetooth/l2cap.h',
+    'void l2cap_chan_hold(struct l2cap_chan *c);\n'
+    'void l2cap_chan_put(struct l2cap_chan *c);\n',
+    'void l2cap_chan_hold(struct l2cap_chan *c);\n'
+    'void l2cap_chan_put(struct l2cap_chan *c);\n'
+    'bool l2cap_chan_hold_unless_zero(struct l2cap_chan *c);\n')
+rep('net/bluetooth/l2cap_core.c',
+    '\tchan = __l2cap_get_chan_by_scid(conn, dcid);\n'
+    '\tif (!chan) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\tcmd_reject_invalid_cid(conn, cmd->ident, dcid, scid);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_lock(chan);\n',
+    '\tchan = __l2cap_get_chan_by_scid(conn, dcid);\n'
+    '\tif (!chan) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\tcmd_reject_invalid_cid(conn, cmd->ident, dcid, scid);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tif (!l2cap_chan_hold_unless_zero(chan)) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_lock(chan);\n')
+rep('net/bluetooth/l2cap_core.c',
+    '\tchan->ops->set_shutdown(chan);\n'
+    '\n'
+    '\tl2cap_chan_hold(chan);\n'
+    '\tl2cap_chan_del(chan, ECONNRESET);\n',
+    '\tchan->ops->set_shutdown(chan);\n'
+    '\n'
+    '\tl2cap_chan_del(chan, ECONNRESET);\n')
+rep('net/bluetooth/l2cap_core.c',
+    '\tchan = __l2cap_get_chan_by_scid(conn, scid);\n'
+    '\tif (!chan) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_lock(chan);\n'
+    '\n'
+    '\tif (chan->state != BT_DISCONN) {\n'
+    '\t\tl2cap_chan_unlock(chan);\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_hold(chan);\n'
+    '\tl2cap_chan_del(chan, 0);\n',
+    '\tchan = __l2cap_get_chan_by_scid(conn, scid);\n'
+    '\tif (!chan) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tif (!l2cap_chan_hold_unless_zero(chan)) {\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_lock(chan);\n'
+    '\n'
+    '\tif (chan->state != BT_DISCONN) {\n'
+    '\t\tl2cap_chan_unlock(chan);\n'
+    '\t\tl2cap_chan_put(chan);\n'
+    '\t\tmutex_unlock(&conn->chan_lock);\n'
+    '\t\treturn 0;\n'
+    '\t}\n'
+    '\n'
+    '\tl2cap_chan_del(chan, 0);\n')
+print('[baseline] security S1 5 CVE patch done')
+PYEOF
+grep -q "int prev_nhoff" net/ipv6/netfilter/nf_conntrack_reasm.c || die "CVE-2026-139281 fix missing"
+grep -q "reuseport_old_prog_free" net/core/filter.c || die "CVE-2026-52910 fix missing"
+grep -q "memset(info, 0, sz)" net/netfilter/x_tables.c || die "CVE-2021-22555 fix missing"
+grep -q "IW_MAX_FREQUENCIES" net/wireless/scan.c || die "CVE-2024-41072 fix missing"
+grep -q "l2cap_chan_hold_unless_zero" net/bluetooth/l2cap_core.c || die "CVE-2023-53827 fix missing"
+say "security S1 5 CVE patch done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1768,7 +1964,7 @@ make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 # HID_QVR) accepted exactly as fragment. No QCACLD/OOT/packaging here.
 NH_FRAGMENT="$REPO_DIR/nethunter-full.config"
 [ -f "$NH_FRAGMENT" ] || die "NetHunter fragment missing: $NH_FRAGMENT"
-echo "9603303454338df3b948a534722a908ad3cf1f81429cdb09bcf987eac297f822  $NH_FRAGMENT" | sha256sum -c - || die "NetHunter fragment SHA256 mismatch"
+echo "6931651797a0791c49defd625e02eb5a4e0700c2b4bfaec518f2ba857befc877  $NH_FRAGMENT" | sha256sum -c - || die "NetHunter fragment SHA256 mismatch"
 cp "$WORK/out-obj/.config" "$WORK/out/pre-nethunter.config"
 KCONFIG_CONFIG="$WORK/out-obj/.config" scripts/kconfig/merge_config.sh -m "$WORK/out-obj/.config" "$NH_FRAGMENT" || die "NetHunter fragment merge failed"
 make O="$WORK/out-obj" olddefconfig || die "olddefconfig after NetHunter merge failed"
@@ -1956,12 +2152,12 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   grep -q "^$cfg" "$WORK/out-obj/.config" || die "Vendor layer-1 config assertion failed: $cfg"
   say "Vendor layer-1 config OK: $cfg"
 done
-grep -q "^requested fragment symbols: 820$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 820"
+grep -q "^requested fragment symbols: 823$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 823"
 # Big batch gain lock: dropped 11 ke 11 exact + DEFAULT_TCP_CONG
 # changed->exact (BBR2 default), audit 796->808, changed 3->2,
 # dropped 11->0. (Proposal 807 tha; DEFAULT_TCP_CONG wala +1 usme
 # ginna reh gaya tha - audit file hi proof hai.)
-grep -q "^final .config exact-match: 818$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 818"
+grep -q "^final .config exact-match: 821$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 821"
 grep -q "^changed: 2$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 2"
 grep -q "^dropped/absent: 0$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 0"
 for cfg in CONFIG_TCP_CONG_BBR2 CONFIG_DEFAULT_BBR2 CONFIG_HIDRAW; do
@@ -1972,7 +2168,7 @@ for cfg in CONFIG_DVB_DIB9000 CONFIG_DVB_S5H1432 CONFIG_VIDEO_TVAUDIO \
   CONFIG_USB_SERIAL_CH343 CONFIG_USB_SERIAL_XR CONFIG_CAN_UCAN; do
   grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config (big batch)"
 done
-say "big batch config lock OK (audit 818/2/0)"
+say "big batch config lock OK (audit 821/2/0)"
 for cfg in CONFIG_BT_MRVL CONFIG_BT_MRVL_SDIO CONFIG_HERMES CONFIG_ORINOCO_USB; do
   grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config (gaps batch1)"
 done
@@ -1980,6 +2176,11 @@ for cfg in CONFIG_BT_HCIUART_BCSP CONFIG_BT_HCIUART_ATH3K CONFIG_BT_HCIUART_INTE
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (gaps batch1)"
 done
 say "gaps batch1 config lock OK"
+for cfg in CONFIG_NETFILTER_XT_TARGET_HL CONFIG_NET_SCH_FQ; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (tweak T1)"
+done
+grep -q "^CONFIG_BATMAN_ADV=m" "$WORK/out-obj/.config" || die "CONFIG_BATMAN_ADV not =m in final .config (tweak T1)"
+say "tweak T1 config lock OK (XT_HL=y NET_SCH_FQ=y BATMAN_ADV=m)"
 for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES CONFIG_BOEFFLA_WL_BLOCKER CONFIG_CPU_IDLE_GOV_TEO; do
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1/L-G2)"
 done
@@ -2283,7 +2484,7 @@ say "Route B: qca_cld3_wlan.ko $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes s
 # ko die banaya): WiFi 4 + mt76 5 + rtw88 11 + hlcan/can-isotp +
 # ch341 i2c/spi. Bundles repo me pinned; mt76/rtw88/8188eus vendor
 # bundle se (QCACLD stage me extract ho chuka). Strip+sign sab,
-# per-name fail-hard, duplicate 0, kul modules 802 lock.
+# per-name fail-hard, duplicate 0, kul modules 803 lock.
 EXT="$WORK/ext-drivers"; RAW="$WORK/out/ext-modules"
 rm -rf "$EXT" "$RAW"; mkdir -p "$EXT" "$RAW"
 tar --no-same-owner -xJf "$REPO_DIR/ext-drivers.tar.xz" -C "$EXT" || die "ext bundle extract failed"
@@ -2393,11 +2594,11 @@ for ko in "$RAW"/*.ko; do
   tail -c 64 "$ko" | grep -q "Module signature appended" || die "ext signature missing: $ko"
 done
 say "big batch external 24 strip+sign done"
-# Kul ginti lock: in-tree + external = 802, duplicate naam 0.
+# Kul ginti lock: in-tree + external = 803, duplicate naam 0.
 intree_count="$(tr -d ' ' < "$WORK/out/module-count.txt")"
 total_count=$((intree_count + ext_count))
 say "modules in-tree $intree_count + external $ext_count = $total_count"
-[ "$total_count" -eq 802 ] || die "total module count $total_count != 802"
+[ "$total_count" -eq 803 ] || die "total module count $total_count != 803"
 echo "$total_count" > "$WORK/out/module-count.txt"
 for ko in "$RAW"/*.ko; do
   printf "ext-modules/%s\t%s\t%s\n" "$(basename "$ko")" "$(stat -c%s "$ko")" \
@@ -2406,16 +2607,16 @@ done
 dup_count="$(cut -f1 "$WORK/out/abi/ko-inventory.tsv" | sed 's|.*/||' | sort | uniq -d | wc -l)"
 [ "$dup_count" -eq 0 ] || die "duplicate module names: $dup_count"
 ls "$RAW" | sort > "$WORK/out/ext-modules-list.txt"
-say "big batch total 802 duplicate 0 lock OK"
+say "big batch total 803 duplicate 0 lock OK"
 # Pack stage (Sir order 2026-12-26, crDroid jaisa): module zip alag,
-# kernel zip alag, test boot image saath. 802 module + firmware 417,
+# kernel zip alag, test boot image saath. 803 module + firmware 417,
 # dependency/duplicate fail-hard, WLAN sirf Option B overlay ek copy.
-say "pack stage: collect 802 modules"
+say "pack stage: collect 803 modules"
 MODSTAGE="$WORK/pack-modstage"; PACK="$WORK/pack-module"; AK3="$WORK/pack-ak3"
 rm -rf "$MODSTAGE" "$PACK" "$AK3"; mkdir -p "$MODSTAGE"
 find "$WORK/out-obj" -name '*.ko' -exec cp {} "$MODSTAGE/" \;
 cp "$RAW"/*.ko "$MODSTAGE/"
-[ "$(ls "$MODSTAGE"/*.ko | wc -l)" -eq 802 ] || die "pack module count != 802"
+[ "$(ls "$MODSTAGE"/*.ko | wc -l)" -eq 803 ] || die "pack module count != 803"
 [ "$(ls "$MODSTAGE" | sort | uniq -d | wc -l)" -eq 0 ] || die "pack duplicate module names"
 python3 - "$MODSTAGE" "$REPO_DIR/ref-modules.txt" <<'PYEOF' || die "pack ref diff failed"
 import os, sys
@@ -2429,13 +2630,13 @@ ir-sony-decoder.ko ir-xmp-decoder.ko lcd.ko lirc_dev.ko llcc_perfmon.ko
 michael_mic.ko mmc_test.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko
 msm_11ad_proxy.ko nfs_layout_flexfiles.ko rdbg.ko rt_info.ko tcp_bic.ko
 tcp_htcp.ko tcp_westwood.ko tspp.ko videobuf2-dma-sg.ko wil6210.ko
-btmrvl.ko btmrvl_sdio.ko btqca.ko orinoco.ko orinoco_usb.ko""".split()
+btmrvl.ko btmrvl_sdio.ko btqca.ko orinoco.ko orinoco_usb.ko batman-adv.ko""".split()
 print("pack diff: common %d/%d missing %s extra %d" % (len(ref & have), len(ref), missing, len(extra)))
-print("pack extra-36:", " ".join(extra))
+print("pack extra-37:", " ".join(extra))
 assert not missing, missing
 assert extra == sorted(allowed), extra
 PYEOF
-say "pack stage: strip+sign 802"
+say "pack stage: strip+sign 803"
 for ko in "$MODSTAGE"/*.ko; do
   "$TC/usr/lib/llvm-18/bin/llvm-strip" --strip-debug "$ko" || die "pack strip failed: $ko"
   "$WORK/out-obj/scripts/sign-file" sha512 "$SIGN_KEY/signing_key.pem" \
@@ -2485,7 +2686,7 @@ chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
-[ "$MODCOUNT" -eq 802 ] || die "modules.tsv count $MODCOUNT != 802"
+[ "$MODCOUNT" -eq 803 ] || die "modules.tsv count $MODCOUNT != 803"
 python3 - "$MODSTAGE" "$PACK/deps.tsv" "$WORK/out-obj/modules.builtin" <<'PYEOF' || die "dependency closure failed"
 import os, re, sys
 stage, out, builtinp = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -2514,7 +2715,7 @@ with open(out, 'w') as f:
 print("deps.tsv rows %d builtin %d missing %d" % (len(rows), len(builtin), len(missing)))
 for x in missing:
     print("MISSING DEP:", x)
-assert len(rows) == 802
+assert len(rows) == 803
 assert not missing, missing
 PYEOF
 for l in "$PACK"/modules/auto/*.ko; do [ -e "$l" ] || die "broken auto symlink: $l"; done
@@ -2638,7 +2839,7 @@ print("boot image written + verified:", dst, "bytes", len(chk), "dtb_size", dtb_
 PYEOF
 {
   echo "BilluHunter NetHunter OxygenOS pack report"
-  echo "modules: 802 (backend $(ls "$PACK/backend" | wc -l) + manual $(ls "$PACK/modules/manual" | wc -l))"
+  echo "modules: 803 (backend $(ls "$PACK/backend" | wc -l) + manual $(ls "$PACK/modules/manual" | wc -l))"
   echo "firmware: 417"
   echo "duplicate module names: 0"
   echo "dependency closure: PASS"
