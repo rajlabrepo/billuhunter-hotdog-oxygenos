@@ -1041,7 +1041,7 @@ grep -q "^config WIREGUARD" drivers/net/Kconfig || printf 'config WIREGUARD\n\tt
 grep -q "wireguard" drivers/net/Makefile || echo 'obj-$(CONFIG_WIREGUARD) += wireguard/' >> drivers/net/Makefile
 echo "CONFIG_WIREGUARD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 git -C "$WORK/donor-ksu" archive 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 include/uapi/linux/wireguard.h | tar -x -C . || die "wireguard uapi extract failed"
-sed -i '1i #include <linux/time64.h>\n#include <linux/time_types.h>\n#include <uapi/linux/time_types.h>' drivers/net/wireguard/netlink.c
+sed -i '1i struct __kernel_timespec { long long tv_sec; long long tv_nsec; };' drivers/net/wireguard/netlink.c
 say "WireGuard layer done"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
