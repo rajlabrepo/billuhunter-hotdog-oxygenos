@@ -903,20 +903,25 @@ for cfg in CONFIG_AW8697_HAPTIC CONFIG_TOUCHPANEL_OPLUS CONFIG_TOUCHPANEL_SYNAPT
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
 say "Touch/FP/haptics layer: donor trees + wiring + config done"
-# Storage layer: donor exfat, pristine f2fs on, of2fs deferred (no donor).
+# Storage layer: donor exfat + OF2FS (L-R5). Pristine wiring either/or
+# hai: fs/Kconfig of2fs source active, f2fs source commented; fs/Makefile
+# ifeq CONFIG_OPLUS_FEATURE_OF2FS=y -> of2fs/ warna f2fs/. Stock OF2FS=y
+# (vendor Kconfig F2FS_* symbols + OPLUS_FEATURE_OF2FS define karta hai).
+# Asal tree vendor clone ke baad L-R5 block me aata hai; yahan sirf
+# wiring assert + config append.
 [ -d "$WORK/donor-xtended/fs/exfat" ] || die "donor fs/exfat missing"
 rm -rf fs/exfat
 cp -r "$WORK/donor-xtended/fs/exfat" fs/exfat || die "fs/exfat copy failed"
-sed -i 's|^#source "fs/f2fs/Kconfig"|source "fs/f2fs/Kconfig"|' fs/Kconfig
-sed -i 's|^source "fs/of2fs/Kconfig"|#source "fs/of2fs/Kconfig"|' fs/Kconfig
-sed -i '\|obj-$(CONFIG_F2FS_FS).*of2fs/|d' fs/Makefile
-grep -q '^source "fs/f2fs/Kconfig"' fs/Kconfig || die "f2fs Kconfig wiring failed"
+grep -q '^source "fs/of2fs/Kconfig"' fs/Kconfig || die "of2fs Kconfig wiring missing"
+grep -q '^#source "fs/f2fs/Kconfig"' fs/Kconfig || die "f2fs Kconfig source active (either/or toota)"
+grep -q '^ifeq ($(CONFIG_OPLUS_FEATURE_OF2FS),y)' fs/Makefile || die "of2fs Makefile ifeq missing"
+grep -Eq 'obj-\$\(CONFIG_F2FS_FS\)[[:space:]]*\+=[[:space:]]*of2fs/' fs/Makefile || die "of2fs Makefile obj line missing"
 for cfg in CONFIG_F2FS_FS CONFIG_F2FS_STAT_FS CONFIG_F2FS_FS_XATTR \
   CONFIG_F2FS_FS_POSIX_ACL CONFIG_F2FS_FS_SECURITY CONFIG_F2FS_FS_ENCRYPTION \
-  CONFIG_F2FS_BD_STAT CONFIG_EXFAT_FS CONFIG_EXFAT_DISCARD; do
+  CONFIG_F2FS_BD_STAT CONFIG_OPLUS_FEATURE_OF2FS CONFIG_EXFAT_FS CONFIG_EXFAT_DISCARD; do
   echo "$cfg=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 done
-say "Storage layer: exfat donor + f2fs on, of2fs deferred"
+say "Storage layer: exfat donor + OF2FS wiring/config (tree L-R5 me)"
 for cfg in CONFIG_OPLUS_FEATURE_ACM CONFIG_OPLUS_FEATURE_ACM_LOGGING \
   CONFIG_OPLUS_FEATURE_DEATH_HEALER CONFIG_OPLUS_FEATURE_HUNG_TASK_ENHANCE \
   CONFIG_OPLUS_FEATURE_LOWMEM_DBG CONFIG_OPLUS_FEATURE_MM_FEEDBACK \
@@ -1103,6 +1108,25 @@ grep -q "^OPLUS_FEATURE_SECURE_GUARD=yes" oplus_native_features.mk || die "nativ
 grep -q "rootguard/" arch/arm64/kernel/Makefile || die "arch Makefile rootguard wiring missing"
 say "L-R4 rootguard official tree done (OFF)"
 
+# L-R5 OF2FS official tree: stock CONFIG_OPLUS_FEATURE_OF2FS=y, pristine
+# fs/of2fs broken symlink vendor tree par map hota hai. Either/or switch:
+# of2fs compile hota hai, pristine f2fs nahi (dono kabhi saath nahi, isiliye
+# f2fs symbol takraav N/A; stub/compat me of2fs 0, EnvConfig gate nahi).
+OFSRC="$WORK/donor-vendor/vendor/oplus/kernel/of2fs"
+[ -d "$OFSRC" ] || die "vendor of2fs tree missing"
+rm -rf fs/of2fs
+cp -r "$OFSRC" fs/of2fs || die "fs/of2fs copy failed"
+test "$(find fs/of2fs -type f | wc -l)" = "33" || die "of2fs file count != 33"
+for spec in "Kconfig 5308" "Makefile 533" "acl.c 9164" "acl.h 1056" "checkpoint.c 44332" "compress.c 32192" "data.c 100078" "debug.c 19623" "dir.c 27270" "extent_cache.c 20592" "f2fs.h 136778" "file.c 90413" "gc.c 57053" "gc.h 4181" "hash.c 3190" "inline.c 19382" "inode.c 24689" "namei.c 31799" "node.c 79344" "node.h 12492" "of2fs_bigdata.h 3611" "of2fs_sysfs.c 12532" "recovery.c 19654" "segment.c 141958" "segment.h 28423" "shrinker.c 3202" "super.c 109509" "sysfs.c 36915" "trace.c 3493" "trace.h 859" "verity.c 7933" "xattr.c 20293" "xattr.h 5363"; do
+  set -- $spec
+  test -s "fs/of2fs/$1" || die "of2fs file missing: $1"
+  test "$(stat -c%s "fs/of2fs/$1")" = "$2" || die "of2fs size mismatch: $1"
+done
+grep -q "^config OPLUS_FEATURE_OF2FS" fs/of2fs/Kconfig || die "of2fs Kconfig symbol missing"
+grep -q "^config F2FS_BD_STAT" fs/of2fs/Kconfig || die "of2fs BD_STAT symbol missing"
+grep -Eq 'obj-\$\(CONFIG_F2FS_FS\)[[:space:]]*\+=[[:space:]]*f2fs\.o' fs/of2fs/Makefile || die "of2fs Makefile obj missing"
+say "L-R5 OF2FS vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1249,6 +1273,9 @@ grep "^CONFIG_MMAP_LOCK_OPT=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_OPLUS_KEVENT_UPLOAD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_KEVENT_UPLOAD not set in final .config"
 grep "^CONFIG_OPLUS_KEVENT_UPLOAD=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_OPLUS_FW_UPDATE=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FW_UPDATE not =y in final .config"
+grep -q "^CONFIG_OPLUS_FEATURE_OF2FS=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_OF2FS not =y in final .config"
+grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_FS not =y in final .config"
+grep -q "^CONFIG_F2FS_BD_STAT=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_BD_STAT not =y in final .config"
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
