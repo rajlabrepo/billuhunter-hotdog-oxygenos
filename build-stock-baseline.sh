@@ -391,10 +391,6 @@ for root,dirs,files in os.walk('drivers/power/oplus'):
             txt='#include "'+rel+'"\n'+txt; open(path,'w').write(txt)
 print('[baseline] oplus storm includes done')
 
-import os as _os
-_os.makedirs('arch/arm64/kernel/rootguard',exist_ok=True)
-open('arch/arm64/kernel/rootguard/oplus_root.h','w').write('')
-print('[baseline] rootguard stub done')
 # 4. compat defines header
 names="AICL_ICL_STATUS_REG CAM_OEM_GET_ID CHGR_FAST_CHARGE_CURRENT_CFG_REG CHGR_FLOAT_VOLTAGE_CFG_REG DCDC_FSW_SEL_REG DCDC_OTG_CURRENT_LIMIT_CFG_REG ICL_MAX_STATUS_REG ICL_STATUS_REG IRQ_NAME_ABORT IRQ_NAME_WAKE_SUM JEITA_CCCOMP_CFG_COLD_REG JEITA_CCCOMP_CFG_HOT_REG KERNEL_DELAYACCT_INIT_DONE KERNEL_DO_BASIC_SETUP_DONE KERNEL_DO_INITCALLS_DONE KERNEL_DRIVER_INIT_DONE KERNEL_INIT_DONE KERNEL_LOCAL_IRQ_ENABLE KERNEL_MM_INIT_DONE USBIN_5V_AICL_THRESHOLD_REG USBIN_CONT_AICL_THRESHOLD_REG USBIN_CURRENT_LIMIT_CFG_REG WS_CNT_ABORT WS_CNT_ADSP WS_CNT_CDSP WS_CNT_MODEM WS_CNT_POWERKEY WS_CNT_RTCALARM WS_CNT_SLPI WS_CNT_SUM WS_CNT_WLAN CAM_CHECK_CALIBRATION_DATA CAM_DUMP_REQ CAM_ISP_GENERIC_BLOB_TYPE_SENSOR_DIMENSION_CONFIG CAM_OEM_CMD_READ_DEV CAM_OEM_CMD_WRITE_DEV CAM_OEM_RW_REG CAM_OEM_RW_SIZE_MAX CAM_REQ_MGR_ERROR_TYPE_FULL_RECOVERY CAM_REQ_MGR_REQUEST_DUMP CAM_WRITE_AE_SYNC_DATA CAM_WRITE_CALIBRATION_DATA FD_DFCT_ADDR FD_DFCT_NUM_ADDR HEAVY_LOAD_RUNTIME H_DATA_MASK MAX_CTP_WINDOW MM_FB_KEY_RATELIMIT_30MIN OPLUS_AUDIO_EVENTID_ADSP_CRASH OPLUS_DISPLAY_EVENTID_GPU_FAULT OPLUS_FB_ADSP_CRASH_RATELIMIT OPLUS_MM_DIRVER_FB_EVENT_TO_DISPLAY SG_DFCT_ADDR SG_DFCT_NUM_ADDR V_ADDR_SHIFT V_DATA_MASK".split()
 assert len(names)==56, len(names)
@@ -1076,6 +1072,31 @@ grep -Eq 'obj-\$\(CONFIG_AW8697_HAPTIC\)[[:space:]]*\+=[[:space:]]*aw8697_haptic
 grep -q 'source "drivers/misc/aw8697_haptic/Kconfig"' drivers/misc/Kconfig || die "drivers/misc Kconfig aw8697 wiring missing"
 say "L-R3 AW8697 vendor tree done"
 
+# L-R4 rootguard official tree, OFF rakho (ON alag both-Muse + Sir
+# faisla, KernelSU su-kill risk). Vendor 8 file broken symlink ki
+# jagah; Makefile ke saare obj CONFIG_OPLUS_ROOT_CHECK/EXECVE_BLOCK/
+# MOUNT_BLOCK/SECURE_GUARD gated, tree me Kconfig nahi, ye config
+# pristine me defined hi nahi - default-on namumkin. oplus_root.h
+# SECURE_GUARD guarded, oplus_root.o bhi gated. Link stubs OFF
+# surface ke roop me bane rehte hain, duplicate nahi (official .c
+# compile nahi hote). Setter gyaat: verifiedbootstate ORANGE =
+# unlocked; OFF faisla hai, missing RE nahi.
+RGSRC="$WORK/donor-vendor/vendor/oplus/kernel/secureguard/rootguard"
+rm -rf arch/arm64/kernel/rootguard
+mkdir -p arch/arm64/kernel/rootguard
+for spec in "Makefile 360" "oplus_exec_block.c 3708" "oplus_guard_general.c 2367" "oplus_guard_general.h 559" "oplus_hook_syscall.c 3292" "oplus_mount_block.c 2529" "oplus_root.h 915" "oplus_root_check.c 2769"; do
+  set -- $spec
+  test -s "$RGSRC/$1" || die "vendor rootguard file missing: $1"
+  test "$(stat -c%s "$RGSRC/$1")" = "$2" || die "vendor rootguard size mismatch: $1"
+  cp "$RGSRC/$1" "arch/arm64/kernel/rootguard/$1" || die "vendor rootguard copy failed: $1"
+  test "$(stat -c%s "arch/arm64/kernel/rootguard/$1")" = "$2" || die "vendor rootguard copied size mismatch: $1"
+done
+test "$(grep -c "^obj-" arch/arm64/kernel/rootguard/Makefile)" = "5" || die "rootguard Makefile obj count != 5"
+test "$(grep -c "^obj-\$(CONFIG_OPLUS_" arch/arm64/kernel/rootguard/Makefile)" = "5" || die "rootguard Makefile ungated obj line"
+! test -e arch/arm64/kernel/rootguard/Kconfig || die "rootguard Kconfig unexpected (default-on risk)"
+grep -q "rootguard/" arch/arm64/kernel/Makefile || die "arch Makefile rootguard wiring missing"
+say "L-R4 rootguard official tree done (OFF)"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1133,6 +1154,8 @@ for cfg in CONFIG_KSU=y CONFIG_KSU_SUSFS=y CONFIG_MMAP_LOCK_OPT=y CONFIG_CFG8021
 done
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
+! grep -q "^CONFIG_OPLUS_EXECVE_BLOCK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_EXECVE_BLOCK unexpectedly enabled (documented OFF)"
+! grep -q "^CONFIG_OPLUS_MOUNT_BLOCK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_MOUNT_BLOCK unexpectedly enabled (documented OFF)"
 say "NetHunter config layer merged + olddefconfig + audit done"
 # hid-qvr double-init fix (both-Muse final approval 2026-12-25, Option B):
 # stock hid-qvr.c has module_hid_driver (639) AND explicit module_init/exit
@@ -1267,7 +1290,7 @@ try:
     t=open('kernel/oplus_link_stubs.c').read()
     t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
-    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; enabling requires verifiedbootstate setter RE (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
+    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; setter known verifiedbootstate ORANGE=unlocked, ON is separate decision (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
 except OSError: pass
 PYEOF
 ! grep -q "is_special_entry" kernel/oplus_link_stubs.c || die "is_special_entry stub still present"
@@ -1278,6 +1301,8 @@ say "MM FLC stubs retired: 33 -> 21"
 grep -q "void oplus_root_check_succ(unsigned long long" kernel/oplus_link_stubs.c || die "oplus_root documented OFF stub signature missing"
 ! grep -q "^CONFIG_OPLUS_ROOT_CHECK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_ROOT_CHECK unexpectedly enabled (documented OFF)"
 ! grep -q "^CONFIG_OPLUS_SECURE_GUARD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_SECURE_GUARD unexpectedly enabled (documented OFF)"
+! grep -q "^CONFIG_OPLUS_EXECVE_BLOCK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_EXECVE_BLOCK unexpectedly enabled (documented OFF)"
+! grep -q "^CONFIG_OPLUS_MOUNT_BLOCK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_MOUNT_BLOCK unexpectedly enabled (documented OFF)"
 grep -q "^CONFIG_MODVERSIONS=y" "$WORK/out-obj/.config" || die "CONFIG_MODVERSIONS not set before make (Route A1-prime)"
 # Route B: QCACLD wlan.ko references get_task_cred, kernel/cred.c does
 # not export it (proven crDroid script stage 7 fix). Export, fail-hard.
