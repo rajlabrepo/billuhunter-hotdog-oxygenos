@@ -1072,7 +1072,7 @@ done
 test "$(grep -c "^config " drivers/misc/aw8697_haptic/Kconfig)" = "1" || die "AW8697 Kconfig extra symbol"
 grep -q "^config AW8697_HAPTIC" drivers/misc/aw8697_haptic/Kconfig || die "AW8697_HAPTIC Kconfig missing"
 grep -q "obj-\$(CONFIG_AW8697_HAPTIC) += aw8697.o" drivers/misc/aw8697_haptic/Makefile || die "aw8697 Makefile obj missing"
-grep -q 'obj-$(CONFIG_AW8697_HAPTIC) += aw8697_haptic/' drivers/misc/Makefile || die "drivers/misc Makefile aw8697 wiring missing"
+grep -Eq 'obj-\$\(CONFIG_AW8697_HAPTIC\)[[:space:]]*\+=[[:space:]]*aw8697_haptic/' drivers/misc/Makefile || die "drivers/misc Makefile aw8697 wiring missing"
 grep -q 'source "drivers/misc/aw8697_haptic/Kconfig"' drivers/misc/Kconfig || die "drivers/misc Kconfig aw8697 wiring missing"
 say "L-R3 AW8697 vendor tree done"
 
