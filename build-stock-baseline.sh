@@ -2380,6 +2380,247 @@ dup_count="$(cut -f1 "$WORK/out/abi/ko-inventory.tsv" | sed 's|.*/||' | sort | u
 [ "$dup_count" -eq 0 ] || die "duplicate module names: $dup_count"
 ls "$RAW" | sort > "$WORK/out/ext-modules-list.txt"
 say "big batch total 797 duplicate 0 lock OK"
+# Pack stage (Sir order 2026-12-26, crDroid jaisa): module zip alag,
+# kernel zip alag, test boot image saath. 797 module + firmware 417,
+# dependency/duplicate fail-hard, WLAN sirf Option B overlay ek copy.
+say "pack stage: collect 797 modules"
+MODSTAGE="$WORK/pack-modstage"; PACK="$WORK/pack-module"; AK3="$WORK/pack-ak3"
+rm -rf "$MODSTAGE" "$PACK" "$AK3"; mkdir -p "$MODSTAGE"
+find "$WORK/out-obj" -name '*.ko' -exec cp {} "$MODSTAGE/" \;
+cp "$RAW"/*.ko "$MODSTAGE/"
+[ "$(ls "$MODSTAGE"/*.ko | wc -l)" -eq 797 ] || die "pack module count != 797"
+[ "$(ls "$MODSTAGE" | sort | uniq -d | wc -l)" -eq 0 ] || die "pack duplicate module names"
+python3 - "$MODSTAGE" "$REPO_DIR/ref-modules.txt" <<'PYEOF' || die "pack ref diff failed"
+import os, sys
+stage, refp = sys.argv[1], sys.argv[2]
+have = set(os.listdir(stage)); ref = set(l.strip() for l in open(refp) if l.strip())
+extra = sorted(have - ref); missing = sorted(ref - have)
+allowed = """br_netfilter.ko ehci-hcd.ko ehci-pci.ko ehci-platform.ko
+ir-jvc-decoder.ko ir-lirc-codec.ko ir-mce_kbd-decoder.ko ir-nec-decoder.ko
+ir-rc5-decoder.ko ir-rc6-decoder.ko ir-sanyo-decoder.ko ir-sharp-decoder.ko
+ir-sony-decoder.ko ir-xmp-decoder.ko lcd.ko lirc_dev.ko llcc_perfmon.ko
+michael_mic.ko mmc_test.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko
+msm_11ad_proxy.ko nfs_layout_flexfiles.ko rdbg.ko rt_info.ko tcp_bic.ko
+tcp_htcp.ko tcp_westwood.ko tspp.ko videobuf2-dma-sg.ko wil6210.ko""".split()
+print("pack diff: common %d/%d missing %s extra %d" % (len(ref & have), len(ref), missing, len(extra)))
+print("pack extra-31:", " ".join(extra))
+assert not missing, missing
+assert extra == sorted(allowed), extra
+PYEOF
+say "pack stage: strip+sign 797"
+for ko in "$MODSTAGE"/*.ko; do
+  "$TC/usr/lib/llvm-18/bin/llvm-strip" --strip-debug "$ko" || die "pack strip failed: $ko"
+  "$WORK/out-obj/scripts/sign-file" sha512 "$SIGN_KEY/signing_key.pem" \
+    "$SIGN_KEY/signing_key.x509" "$ko" || die "pack sign failed: $ko"
+  tail -c 64 "$ko" | grep -q "Module signature appended" || die "pack signature missing: $ko"
+done
+mkdir -p "$PACK/system/etc/firmware" "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
+cp -a --no-preserve=ownership "$REPO_DIR/pack-skeleton/." "$PACK/"
+FWDIR="$WORK/firmware-bundle"; rm -rf "$FWDIR"; mkdir -p "$FWDIR"
+tar --no-same-owner -xJf "$REPO_DIR/firmware-bundle.tar.xz" -C "$FWDIR" || die "firmware bundle extract failed"
+FW_OK=0
+while read -r fw; do
+  [ -z "$fw" ] && continue
+  [ -f "$FWDIR/$fw" ] || die "firmware missing from bundle: $fw"
+  mkdir -p "$PACK/system/etc/firmware/$(dirname "$fw")"
+  cp "$FWDIR/$fw" "$PACK/system/etc/firmware/$fw"; FW_OK=$((FW_OK+1))
+done < "$REPO_DIR/firmware-list.txt"
+[ "$FW_OK" -eq 417 ] || die "firmware count $FW_OK != 417"
+say "pack firmware 417 copied (install-time stock skip in customize.sh)"
+: > "$PACK/modules.tsv.new"
+while read -r name; do
+  [ -z "$name" ] && continue
+  [ "$name" = "gspca_main.ko" ] && continue
+  [ -f "$MODSTAGE/$name" ] || die "backend module missing: $name"
+  cp "$MODSTAGE/$name" "$PACK/backend/$name"
+  ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
+  _n="${name%.ko}"; _n="${_n//-/_}"; echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
+done < "$REPO_DIR/backend-list.txt"
+for name in mpq-adapter.ko mpq-dmx-hw-plugin.ko msm_11ad_proxy.ko rdbg.ko tspp.ko wil6210.ko; do
+  [ -f "$MODSTAGE/$name" ] || die "vendor-collision module missing: $name"
+  cp "$MODSTAGE/$name" "$PACK/backend/$name"
+  ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
+  _n="${name%.ko}"; _n="${_n//-/_}"; echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
+done
+for ko in "$MODSTAGE"/*.ko; do
+  name=$(basename "$ko")
+  [ -f "$PACK/backend/$name" ] && continue
+  cp "$ko" "$PACK/modules/manual/$name"
+  _n="${name%.ko}"; _n="${_n//-/_}"; echo -e "$_n\tmanual\t$name" >> "$PACK/modules.tsv.new"
+done
+mkdir -p "$PACK/system/vendor/lib/modules"
+cp "$WORK/out/qca_cld3_wlan.ko" "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko" \
+  || die "patched wlan missing for Option B overlay"
+chmod 644 "$PACK/system/vendor/lib/modules/qca_cld3_wlan.ko"
+[ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "QCACLD duplicate manual"
+[ ! -e "$PACK/backend/qca_cld3_wlan.ko" ] || die "QCACLD duplicate backend"
+sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
+mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
+MODCOUNT=$(wc -l < "$PACK/modules.tsv")
+[ "$MODCOUNT" -eq 797 ] || die "modules.tsv count $MODCOUNT != 797"
+python3 - "$MODSTAGE" "$PACK/deps.tsv" "$WORK/out-obj/modules.builtin" <<'PYEOF' || die "dependency closure failed"
+import os, re, sys
+stage, out, builtinp = sys.argv[1], sys.argv[2], sys.argv[3]
+have = set(fn[:-3].replace('-', '_') for fn in os.listdir(stage) if fn.endswith('.ko'))
+builtin = set()
+for l in open(builtinp):
+    l = l.strip()
+    if l.endswith('.ko'):
+        builtin.add(os.path.basename(l)[:-3].replace('-', '_'))
+rows = []; missing = []
+for fn in sorted(os.listdir(stage)):
+    if not fn.endswith('.ko'):
+        continue
+    data = open(os.path.join(stage, fn), 'rb').read()
+    m = re.findall(rb'depends=([A-Za-z0-9_,\-]*)\x00', data)
+    deps = m[-1].decode() if m else ''
+    deps = [d.replace('-', '_') for d in deps.split(',') if d]
+    for d in deps:
+        if d not in have and d not in builtin:
+            missing.append("%s -> %s" % (fn, d))
+    rows.append((fn[:-3].replace('-', '_'), ','.join(deps)))
+rows.sort()
+with open(out, 'w') as f:
+    for n, d in rows:
+        f.write(n + "\t" + d + "\n")
+print("deps.tsv rows %d builtin %d missing %d" % (len(rows), len(builtin), len(missing)))
+for x in missing:
+    print("MISSING DEP:", x)
+assert len(rows) == 797
+assert not missing, missing
+PYEOF
+for l in "$PACK"/modules/auto/*.ko; do [ -e "$l" ] || die "broken auto symlink: $l"; done
+grep -q '^author=Billumia$' "$PACK/module.prop" || die "module author != Billumia"
+grep -q '^version=1.0$' "$PACK/module.prop" || die "module version != 1.0"
+grep -q '^versionCode=1$' "$PACK/module.prop" || die "module versionCode != 1"
+grep -q '^description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22$' "$PACK/module.prop" \
+  || die "module description mismatch"
+grep -q 'K E R N E L   M O D U L E S' "$PACK/customize.sh" || die "module banner line missing"
+grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind missing"
+cp -a --no-preserve=ownership "$REPO_DIR/ak3-template" "$AK3"
+cp "$WORK/out/Image" "$AK3/Image" || die "Image missing for kernel zip"
+[ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm present"
+grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK missing"
+grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE missing"
+grep -q 'OxygenOS' "$AK3/anykernel.sh" || die "AK3 OxygenOS assert missing"
+if grep -qE 'mount.*vendor|vdlkm|/tmp/vendor_mnt' "$AK3/anykernel.sh"; then
+  die "AK3 vendor mount present"
+fi
+grep -q 'BilluHunter NetHunter Kernel' "$AK3/anykernel.sh" || die "kernel banner missing"
+if grep -q 'K E R N E L   M O D U L E S' "$AK3/anykernel.sh"; then die "banners not separate"; fi
+python3 - "$PACK" "$WORK/out/BilluHunter-NetHunter-Modules-hotdog.zip" \
+          "$AK3" "$WORK/out/BilluHunter-NetHunter-Kernel-hotdog.zip" <<'PYEOF' || die "zip packaging failed"
+import os, sys, zipfile
+for src, dst in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
+    n = 0
+    with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for dirpath, dirs, files in os.walk(src):
+            dirs.sort()
+            for fn in sorted(files):
+                full = os.path.join(dirpath, fn)
+                arc = os.path.relpath(full, src)
+                if os.path.islink(full):
+                    zi = zipfile.ZipInfo(arc)
+                    zi.create_system = 3
+                    zi.external_attr = 0o120777 << 16
+                    z.writestr(zi, os.readlink(full))
+                else:
+                    zi = zipfile.ZipInfo.from_file(full, arc)
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    mode = os.stat(full).st_mode & 0o777
+                    zi.external_attr = (0o100000 | mode) << 16
+                    with open(full, 'rb') as fh:
+                        z.writestr(zi, fh.read())
+                n += 1
+    print("zip written:", dst, "files", n, "bytes", os.path.getsize(dst))
+PYEOF
+# Test boot image: F.22 stock boot base (draft bundle, sha pinned),
+# kernel swap only, stock ramdisk+DTB preserved.
+say "pack stage: test boot image from F.22 stock base"
+[ -n "$TOKEN" ] || die "no GH_TOKEN for boot base bundle"
+BOOT_ASSET=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases?per_page=100" \
+  | python3 -c '
+import json,sys
+for rel in json.load(sys.stdin):
+    if rel.get("tag_name")=="boot-base-f22":
+        for a in rel.get("assets",[]):
+            if a.get("name")=="boot-f22.img.xz":
+                print(a["id"]); raise SystemExit
+raise SystemExit(1)') || die "boot base asset not found"
+curl -fL --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" \
+  -o "$WORK/boot-f22.img.xz" "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases/assets/$BOOT_ASSET" \
+  || die "boot base download failed"
+echo "86bc59cd3fa159378b2fbd042bdabaaef61cb476a8df5f48d61f1d592753d219  $WORK/boot-f22.img.xz" | sha256sum -c - \
+  || die "boot base SHA256 mismatch"
+xz -dc "$WORK/boot-f22.img.xz" > "$WORK/boot-f22.img" || die "boot base decompress failed"
+python3 - "$WORK/boot-f22.img" "$WORK/out/Image" "$WORK/out/boot-nethunter-hotdog.img" <<'PYEOF' || die "boot image build failed"
+import hashlib, struct, sys
+src, kern_path, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+data = open(src, 'rb').read()
+assert data[:8] == b'ANDROID!', "base is not Android boot image"
+(kernel_size, kernel_addr, ramdisk_size, ramdisk_addr, second_size,
+ second_addr, tags_addr, page_size, header_ver, os_version) = struct.unpack('<10I', data[8:48])
+assert header_ver == 2, header_ver
+name, cmdline, extra = data[48:64], data[64:576], data[608:1632]
+recovery_dtbo_size, recovery_dtbo_offset, header_size = struct.unpack('<IQI', data[1632:1648])
+dtb_size, dtb_addr = struct.unpack('<IQ', data[1648:1660])
+assert dtb_size > 0
+def pages(n):
+    return (n + page_size - 1) // page_size
+off = page_size
+off += pages(kernel_size) * page_size
+ramdisk = data[off:off + ramdisk_size]; off += pages(ramdisk_size) * page_size
+second = data[off:off + second_size]; off += pages(second_size) * page_size
+recovery_dtbo = data[recovery_dtbo_offset:recovery_dtbo_offset + recovery_dtbo_size] if recovery_dtbo_size else b''
+dtb = data[off:off + dtb_size]
+new_kernel = open(kern_path, 'rb').read()
+h = hashlib.sha1()
+for part in (new_kernel, ramdisk, second, recovery_dtbo, dtb):
+    h.update(part); h.update(struct.pack('<I', len(part)))
+new_id = h.digest() + b'\x00' * 12
+hdr = struct.pack('<8s10I', b'ANDROID!', len(new_kernel), kernel_addr,
+                  ramdisk_size, ramdisk_addr, second_size, second_addr,
+                  tags_addr, page_size, header_ver, os_version)
+hdr += name + cmdline + new_id + extra
+assert len(hdr) == 1632
+hdr += struct.pack('<IQI', recovery_dtbo_size,
+                   (page_size + pages(len(new_kernel)) * page_size +
+                    pages(ramdisk_size) * page_size + pages(second_size) * page_size)
+                   if recovery_dtbo_size else 0, header_size)
+hdr += struct.pack('<IQ', dtb_size, dtb_addr)
+hdr = hdr.ljust(header_size, b'\x00')
+out = bytearray(hdr.ljust(page_size, b'\x00'))
+def put(part):
+    out.extend(part)
+    out.extend(b'\x00' * (pages(len(part)) * page_size - len(part)))
+put(new_kernel); put(ramdisk); put(second)
+if recovery_dtbo_size:
+    put(recovery_dtbo)
+put(dtb)
+open(dst, 'wb').write(bytes(out))
+chk = open(dst, 'rb').read()
+assert chk[:8] == b'ANDROID!'
+assert struct.unpack('<I', chk[40:44])[0] == 2
+assert struct.unpack('<IQ', chk[1648:1660]) == (dtb_size, dtb_addr)
+assert chk[576:608] == new_id and chk[64:576] == cmdline
+koff = page_size
+assert chk[koff:koff + len(new_kernel)] == new_kernel
+print("boot image written + verified:", dst, "bytes", len(chk), "dtb_size", dtb_size)
+PYEOF
+{
+  echo "BilluHunter NetHunter OxygenOS pack report"
+  echo "modules: 797 (backend $(ls "$PACK/backend" | wc -l) + manual $(ls "$PACK/modules/manual" | wc -l))"
+  echo "firmware: 417"
+  echo "duplicate module names: 0"
+  echo "dependency closure: PASS"
+  echo "wlan overlay copies: 1"
+  for f in BilluHunter-NetHunter-Kernel-hotdog.zip BilluHunter-NetHunter-Modules-hotdog.zip boot-nethunter-hotdog.img; do
+    echo "$f $(stat -c%s "$WORK/out/$f") bytes sha256 $(sha256sum "$WORK/out/$f" | cut -d' ' -f1) md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
+  done
+} > "$WORK/out/pack-report.txt"
+cat "$WORK/out/pack-report.txt"
+say "pack stage PASS: kernel zip + module zip + test boot image"
 # Stub/header/Makefile audit print (Sir sawal: khaali kya bacha, kyun):
 # bache khaali tree stock-off/dead hain, naam-list har build me proof.
 {

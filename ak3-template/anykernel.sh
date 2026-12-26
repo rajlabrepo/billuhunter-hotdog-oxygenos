@@ -27,9 +27,8 @@ PATCH_VBMETA_FLAG=auto
 . tools/ak3-core.sh
 
 ui_print " "
-ui_print "          B I L L U H U N T E R"
+ui_print "BilluHunter NetHunter Kernel"
 ui_print " "
-ui_print "          N E T H U N T E R   K E R N E L"
 ui_print " "
 ui_print "          by Billumia"
 ui_print "          OnePlus 7T Pro (hotdog)"
