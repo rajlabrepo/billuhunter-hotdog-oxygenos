@@ -1148,6 +1148,30 @@ echo "CONFIG_OPLUS_FEATURE_DNS_HOOK=y" >> arch/arm64/configs/vendor/sm8150-perf_
 echo "# CONFIG_OPLUS_FEATURE_STATS_CALC is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "L-R6a DNS_HOOK vendor tree done"
 
+# L-R6b MULTI_KSWAPD official tree: stock pair =y. Pristine wiring
+# pehle se: mm/Kconfig source + mm/Makefile obj line (comment-guards
+# ke beech, dono active). EnvConfig OPLUS_FEATURE_MULTI_KSWAPD macro
+# deta hai (stock feature gate); config Kconfig se aayega, dono bool
+# default n. Stub/compat me kswapd symbol 0; vmscan hooks guarded.
+MKSRC="$WORK/donor-vendor/vendor/oplus/kernel/oplus_performance/multi_kswapd"
+[ -d "$MKSRC" ] || die "vendor multi_kswapd tree missing"
+rm -rf mm/multi_kswapd
+cp -r "$MKSRC" mm/multi_kswapd || die "mm/multi_kswapd copy failed"
+test "$(find mm/multi_kswapd -type f | wc -l)" = "3" || die "multi_kswapd file count != 3"
+for spec in "Kconfig 386" "Makefile 119" "multi_kswapd.c 4874"; do
+  set -- $spec
+  test -s "mm/multi_kswapd/$1" || die "multi_kswapd file missing: $1"
+  test "$(stat -c%s "mm/multi_kswapd/$1")" = "$2" || die "multi_kswapd size mismatch: $1"
+done
+grep -q '^source "mm/multi_kswapd/Kconfig"' mm/Kconfig || die "multi_kswapd Kconfig wiring missing"
+grep -Eq 'obj-\$\(CONFIG_OPLUS_MULTI_KSWAPD\)[[:space:]]*\+=[[:space:]]*multi_kswapd/' mm/Makefile || die "multi_kswapd Makefile wiring missing"
+grep -q "^config OPLUS_MULTI_KSWAPD" mm/multi_kswapd/Kconfig || die "OPLUS_MULTI_KSWAPD Kconfig symbol missing"
+grep -q "^config KSWAPD_UNBIND_MAX_CPU" mm/multi_kswapd/Kconfig || die "KSWAPD_UNBIND_MAX_CPU Kconfig symbol missing"
+grep -Eq 'obj-y[[:space:]]*\+=[[:space:]]*multi_kswapd\.o' mm/multi_kswapd/Makefile || die "multi_kswapd obj missing"
+echo "CONFIG_OPLUS_MULTI_KSWAPD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+echo "CONFIG_KSWAPD_UNBIND_MAX_CPU=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "L-R6b MULTI_KSWAPD vendor tree done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1299,6 +1323,8 @@ grep -q "^CONFIG_F2FS_FS=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_FS not =
 grep -q "^CONFIG_F2FS_BD_STAT=y" "$WORK/out-obj/.config" || die "CONFIG_F2FS_BD_STAT not =y in final .config"
 grep -q "^CONFIG_OPLUS_FEATURE_DNS_HOOK=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_DNS_HOOK not =y in final .config"
 grep -q "^# CONFIG_OPLUS_FEATURE_STATS_CALC is not set" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_FEATURE_STATS_CALC stock-off toota"
+grep -q "^CONFIG_OPLUS_MULTI_KSWAPD=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_MULTI_KSWAPD not =y in final .config"
+grep -q "^CONFIG_KSWAPD_UNBIND_MAX_CPU=y" "$WORK/out-obj/.config" || die "CONFIG_KSWAPD_UNBIND_MAX_CPU not =y in final .config"
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
