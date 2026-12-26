@@ -1537,6 +1537,140 @@ print('[baseline] 900mA SDP always-on done (no switch)')
 PYEOF
 say "Charger900 done (always-on SDP, no switch, Warp untouched)"
 
+# Big batch (Sir order 2026-12-26: ek-ek layer band, sab ek saath;
+# big-batch-proposal, both-Muse sahmati): in-tree 4 + donor 8 +
+# CAN/serial 6 + BT CSR quirk + BBR2 deep port, ek commit. External
+# OOT 20 kernel build ke baad (script ant me). Error aaye to isi
+# batch me fix, layer alag nahi. Headline nahi chhedi.
+for p in stage4-media-autoselect-visibility stage4-misc-kconfig-makefile \
+  stage4-new-usbled-v4.7-delcom stage4-new-xr_serial-v5.12 \
+  stage4-new-ch343-wch-driver stage4-serial-kconfig-makefile \
+  stage4-irda-af_irda-skprotocol stage4-irda-irlmp-parens \
+  dib7000p-selfassign-fix drxd_hard-selfassign-fix drxj-parens-fix \
+  drxk_hard-parens-fix gdmulte-netlink-family-cesium-collision-fix \
+  iuu_phoenix-selfassign-fix r8192u_usb-module-exit-proc-leak-fix \
+  stb0899_algo-selfassign-fix tda18271c2dd-selfassign-fix \
+  btclone-event-filter bluetooth.h hci.h hci_core.c btusb.c btrtl.c; do
+  apply_patch_g1 "$REPO_DIR/patches/$p.patch"
+done
+say "big batch stage4+BT patches done (CSR 0x22bb quirk samet)"
+# HID_CP2112 depends HIDRAW (fragment me nahi, stock off): defconfig on.
+echo "CONFIG_HIDRAW=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+# UCAN: assets/ucan.c + Kconfig/Makefile wiring (build-oxygenos port).
+cp "$REPO_DIR/assets/ucan.c" drivers/net/can/usb/ucan.c || die "ucan.c copy failed"
+python3 - <<'PYEOF'
+f = 'drivers/net/can/usb/Kconfig'
+s = open(f).read()
+assert 'config CAN_UCAN' not in s and 'endmenu' in s
+block = ('config CAN_UCAN\n\ttristate "Theobroma Systems UCAN interface"\n'
+         '\tdepends on USB\n\t---help---\n\t  This driver supports the '
+         'Theobroma Systems UCAN USB CAN\n\t  interface (protocol '
+         'version 3).\n\n\t  To compile this driver as a module, choose '
+         'M here: the\n\t  module will be called ucan.\n\n')
+open(f, 'w').write(s.replace('endmenu', block + 'endmenu', 1))
+print('[baseline] ucan Kconfig entry added')
+PYEOF
+grep -q "ucan.o" drivers/net/can/usb/Makefile || \
+  printf 'obj-$(CONFIG_CAN_UCAN)\t\t+= ucan.o\n' >> drivers/net/can/usb/Makefile
+# Donor keymaps 5 + ir-imon-decoder: crDroid pin 2d7410f se raw fetch,
+# size assert (GitHub API verify 2026-12-26). RC_MAP=m pehle se hai.
+DONOR_RAW="https://raw.githubusercontent.com/crdroidandroid/android_kernel_oneplus_sm8150/2d7410f63551fc1e8c0aa782e9cefe8d62011dd8"
+for spec in "rc-astrometa-t2hybrid 1569" "rc-hisi-poplar 1755" \
+  "rc-hisi-tv-demo 2078" "rc-imon-rsc 2124" "rc-tango 2020"; do
+  set -- $spec
+  curl -fsSL --retry 3 -o "drivers/media/rc/keymaps/$1.c" \
+    "$DONOR_RAW/drivers/media/rc/keymaps/$1.c" || die "keymap fetch failed: $1"
+  [ "$(stat -c%s "drivers/media/rc/keymaps/$1.c")" -eq "$2" ] || die "keymap size mismatch: $1"
+  grep -q "$1.o" drivers/media/rc/keymaps/Makefile || \
+    sed -i "s|rc-adstech-dvb-t-pci.o \\\\$|rc-adstech-dvb-t-pci.o \\\\\n\t\t\t$1.o \\\\|" \
+      drivers/media/rc/keymaps/Makefile
+  grep -q "$1.o" drivers/media/rc/keymaps/Makefile || die "keymap Makefile wiring missing: $1"
+done
+curl -fsSL --retry 3 -o drivers/media/rc/ir-imon-decoder.c \
+  "$DONOR_RAW/drivers/media/rc/ir-imon-decoder.c" || die "ir-imon-decoder fetch failed"
+[ "$(stat -c%s drivers/media/rc/ir-imon-decoder.c)" -eq 7804 ] || die "ir-imon-decoder size mismatch"
+python3 - <<'PYEOF'
+f = 'drivers/media/rc/Kconfig'
+s = open(f).read()
+assert 'config IR_IMON_DECODER' not in s
+old = 'endif #RC_DECODERS\n'
+assert s.count(old) == 1
+block = ('config IR_IMON_DECODER\n\ttristate "Enable IR raw decoder for '
+         'the iMON protocol"\n\tdepends on RC_CORE\n\t---help---\n'
+         '\t   Enable this option if you have iMON PAD or Antec Veris '
+         'infrared\n\t   remote control and you would like to use it '
+         'with a raw IR\n\t   receiver, or if you wish to use an '
+         'encoder to transmit this IR.\n\n')
+open(f, 'w').write(s.replace(old, block + old, 1))
+print('[baseline] IR_IMON_DECODER Kconfig added')
+PYEOF
+grep -q "ir-imon-decoder.o" drivers/media/rc/Makefile || \
+  printf 'obj-$(CONFIG_IR_IMON_DECODER) += ir-imon-decoder.o\n' >> drivers/media/rc/Makefile
+say "big batch donor keymaps+imon+ucan done"
+# BBR2 deep port: patch ke 7 hunk OOS TCP par fail (simulation proof:
+# tcp.h 2, net/tcp.h 2, tcp.c 1, tcp_output.c 2), baaki lagte hain.
+# Force apply + hand-adapt: tcp_sock me delivered_ce/dsack_dups/
+# fast_ack_mode/tcp_wstamp_ns/tcp_clock_cache field, WANTS_CE define,
+# congestion_ops tso_segs+skb_marked_lost member, mstamp_refresh cache
+# (OOS us clock, cache ns me), tso_segs call, disconnect reset.
+patch -p1 --batch --force < "$REPO_DIR/patches/16-bbr2-experiment.patch" >/dev/null 2>&1 || true
+find include net -name '*.rej' -delete
+find include net -name '*.orig' -delete
+[ -f net/ipv4/tcp_bbr2.c ] || die "BBR2 tcp_bbr2.c missing after patch"
+grep -q "config TCP_CONG_BBR2" net/ipv4/Kconfig || die "BBR2 Kconfig missing"
+sed -i 's|icsk_ca_priv\[88 / sizeof(u64)\]|icsk_ca_priv[ICSK_CA_PRIV_SIZE / sizeof(u64)]|' \
+  include/net/inet_connection_sock.h
+grep -q "icsk_ca_priv\[ICSK_CA_PRIV_SIZE" include/net/inet_connection_sock.h || die "BBR2 ca_priv array fix missing"
+python3 - <<'PYEOF'
+def rep(path, old, new):
+    s = open(path).read()
+    assert s.count(old) == 1, (path, old[:50], s.count(old))
+    open(path, 'w').write(s.replace(old, new, 1))
+# tcp_sock fields (OOS me absent, BBR2 code maangta hai)
+rep('include/linux/tcp.h',
+    "\tu32\tdelivered;\t/* Total data packets delivered incl. rexmits */\n",
+    "\tu32\tdelivered;\t/* Total data packets delivered incl. rexmits */\n"
+    "\tu32\tdelivered_ce;\t/* packets delivered w/ CE mark (BBR2) */\n"
+    "\tu32\tdsack_dups;\t/* DSACK blocks received (BBR2) */\n"
+    "\tu8\tfast_ack_mode:2; /* which fast ack mode ? (BBR2) */\n"
+    "\tu64\ttcp_wstamp_ns;\t/* departure time next packet (BBR2) */\n"
+    "\tu64\ttcp_clock_cache; /* last tcp_clock_ns cache (BBR2) */\n")
+# WANTS_CE define
+rep('include/net/tcp.h',
+    "#define TCP_CONG_NEEDS_ECN\t0x2\n",
+    "#define TCP_CONG_NEEDS_ECN\t0x2\n"
+    "/* Wants CE event notification (BBR2). */\n"
+    "#define TCP_CONG_WANTS_CE_EVENTS\t0x100000\n")
+# congestion_ops members (OOS me tso_segs_goal hai, tso_segs nahi)
+rep('include/net/tcp.h',
+    "\tu32 (*tso_segs_goal)(struct sock *sk);\n",
+    "\tu32 (*tso_segs_goal)(struct sock *sk);\n"
+    "\t/* pick target segments per TSO/GSO skb (optional, BBR2): */\n"
+    "\tu32 (*tso_segs)(struct sock *sk, unsigned int mss_now);\n"
+    "\t/* react to a specific lost skb (optional, BBR2) */\n"
+    "\tvoid (*skb_marked_lost)(struct sock *sk, const struct sk_buff *skb);\n")
+# mstamp_refresh: cache ns me (OOS clock us hai)
+rep('include/net/tcp.h',
+    "\tu64 val = tcp_clock_us();\n\n\tif (val > tp->tcp_mstamp)\n\t\ttp->tcp_mstamp = val;\n",
+    "\tu64 val = tcp_clock_us();\n\n\tif (val * 1000 > tp->tcp_clock_cache)\n"
+    "\t\ttp->tcp_clock_cache = val * 1000;\n"
+    "\tif (val > tp->tcp_mstamp)\n\t\ttp->tcp_mstamp = val;\n")
+# disconnect reset
+rep('net/ipv4/tcp.c',
+    "\ttp->delivered = 0;\n",
+    "\ttp->delivered = 0;\n\ttp->delivered_ce = 0;\n\ttp->fast_ack_mode = 0;\n")
+# tso_segs call adapt (OOS tso_segs_goal pehle, phir BBR2 tso_segs)
+rep('net/ipv4/tcp_output.c',
+    "\tif (!tso_segs)\n\t\ttso_segs = tcp_tso_autosize(sk, mss_now,\n",
+    "\tif (!tso_segs && ca_ops->tso_segs)\n"
+    "\t\ttso_segs = ca_ops->tso_segs(sk, mss_now);\n"
+    "\tif (!tso_segs)\n\t\ttso_segs = tcp_tso_autosize(sk, mss_now,\n")
+print('[baseline] BBR2 hand-adapt done (7 hunk)')
+PYEOF
+grep -q "delivered_ce" include/linux/tcp.h || die "BBR2 delivered_ce field missing"
+grep -q "TCP_CONG_WANTS_CE_EVENTS" include/net/tcp.h || die "BBR2 WANTS_CE missing"
+say "big batch BBR2 deep port done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1736,11 +1870,22 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   say "Vendor layer-1 config OK: $cfg"
 done
 grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
-# L-G1+L-G2 gain lock: display 5 + power 2 symbol exact (audit
-# 789->794->796, dropped 18->13->11).
-grep -q "^final .config exact-match: 796$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 796"
-grep -q "^changed: 3$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 3"
-grep -q "^dropped/absent: 11$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 11"
+# Big batch gain lock: dropped 11 ke 11 exact + DEFAULT_TCP_CONG
+# changed->exact (BBR2 default), audit 796->808, changed 3->2,
+# dropped 11->0. (Proposal 807 tha; DEFAULT_TCP_CONG wala +1 usme
+# ginna reh gaya tha - audit file hi proof hai.)
+grep -q "^final .config exact-match: 808$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 808"
+grep -q "^changed: 2$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 2"
+grep -q "^dropped/absent: 0$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 0"
+for cfg in CONFIG_TCP_CONG_BBR2 CONFIG_DEFAULT_BBR2 CONFIG_HIDRAW; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (big batch)"
+done
+for cfg in CONFIG_DVB_DIB9000 CONFIG_DVB_S5H1432 CONFIG_VIDEO_TVAUDIO \
+  CONFIG_HID_CP2112 CONFIG_IR_IMON_DECODER CONFIG_USB_LED \
+  CONFIG_USB_SERIAL_CH343 CONFIG_USB_SERIAL_XR CONFIG_CAN_UCAN; do
+  grep -q "^$cfg=m" "$WORK/out-obj/.config" || die "$cfg not =m in final .config (big batch)"
+done
+say "big batch config lock OK (audit 808/2/0)"
 for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES CONFIG_BOEFFLA_WL_BLOCKER CONFIG_CPU_IDLE_GOV_TEO; do
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1/L-G2)"
 done
@@ -2040,6 +2185,111 @@ done
 tail -c 64 "$WORK/out/qca_cld3_wlan.ko" | grep -q "Module signature appended" \
   || die "wlan.ko signature trailer missing"
 say "Route B: qca_cld3_wlan.ko $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes sha256 $(sha256sum "$WORK/out/qca_cld3_wlan.ko" | cut -d' ' -f1)"
+# Big batch external OOT 24 (build-oxygenos stage-8 port, soft-fail
+# ko die banaya): WiFi 4 + mt76 5 + rtw88 11 + hlcan/can-isotp +
+# ch341 i2c/spi. Bundles repo me pinned; mt76/rtw88/8188eus vendor
+# bundle se (QCACLD stage me extract ho chuka). Strip+sign sab,
+# per-name fail-hard, duplicate 0, kul modules 797 lock.
+EXT="$WORK/ext-drivers"; RAW="$WORK/out/ext-modules"
+rm -rf "$EXT" "$RAW"; mkdir -p "$EXT" "$RAW"
+tar --no-same-owner -xJf "$REPO_DIR/ext-drivers.tar.xz" -C "$EXT" || die "ext bundle extract failed"
+ext_make() {
+  local dir="$1"; shift
+  [ -d "$dir" ] || die "external driver source missing: $dir"
+  make -C "$KSRC" O="$WORK/out-obj" -j"$(nproc)" M="$dir" \
+    CC="$CC_USE" LD="$TC/usr/lib/llvm-18/bin/ld.lld" \
+    AR="$TC/usr/lib/llvm-18/bin/llvm-ar" NM="$TC/usr/lib/llvm-18/bin/llvm-nm" \
+    OBJCOPY="$TC/usr/lib/llvm-18/bin/llvm-objcopy" \
+    OBJDUMP="$TC/usr/lib/llvm-18/bin/llvm-objdump" \
+    STRIP="$TC/usr/lib/llvm-18/bin/llvm-strip" \
+    CROSS_COMPILE="$TC/usr/bin/aarch64-linux-gnu-" \
+    CROSS_COMPILE_ARM32="$TC/usr/bin/arm-linux-gnueabi-" \
+    CLANG_TRIPLE=aarch64-linux-gnu- "$@" modules \
+    || die "external driver build failed: $dir"
+  say "external driver built: $(basename "$dir")"
+}
+ext_cp() { [ -f "$1" ] || die "external module missing: $1"; cp "$1" "$RAW/"; }
+sed -i 's/-Wno-stringop-overread//g' "$EXT/rtl8812au/Makefile"
+ext_make "$EXT/rtl8812au" CONFIG_PLATFORM_ANDROID_ARM64=y CONFIG_88XXAU=m
+ext_cp "$EXT/rtl8812au/88XXau.ko"
+sed -i 's/_RTL88812A_SRESET_H_/_RTL8192E_SRESET_H_/g; s/_RTL8812A_SRESET_H_/_RTL8192E_SRESET_H_/g' "$EXT/rtl8192eu/include/rtl8192e_sreset.h" || true
+sed -i 's/u16 kflags/gfp_t kflags/g' "$EXT/rtl8192eu/os_dep/linux/rtw_cfgvendor.c" || true
+sed -i '/^[[:space:]]*i = i;[[:space:]]*$/d' "$EXT/rtl8192eu/hal/phydm/phydm_math_lib.c" || true
+sed -i '/^EXTRA_CFLAGS += \$(ccflags-y)$/d' "$EXT/rtl8192eu/Makefile" || true
+sed -i '/^EXTRA_LDFLAGS += \$(ldflags-y)$/d' "$EXT/rtl8192eu/Makefile" || true
+ext_make "$EXT/rtl8192eu" CONFIG_PLATFORM_ARM_AARCH64=y CONFIG_RTL8192EU=m \
+  KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement -Wno-header-guard"
+ext_cp "$EXT/rtl8192eu/8192eu.ko"
+EUS="$WORK/vendor-qcacld/rtl8188eus"
+[ -d "$EUS" ] || die "rtl8188eus missing in vendor bundle"
+sed -i 's/u16 kflags/gfp_t kflags/g' "$EUS/os_dep/linux/rtw_cfgvendor.c" || true
+sed -i 's/_RTL88814A_/_RTL8814A_/g' "$EUS/include/rtl8814a_sreset.h" || true
+ext_make "$EUS" KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement" CONFIG_RTL8188EU=m
+ext_cp "$EUS/8188eu.ko"
+ext_make "$EXT/rtl8188fu" CONFIG_RTL8188FU=m KCFLAGS="-fno-builtin-wcslen -Wno-error"
+ext_cp "$EXT/rtl8188fu/rtl8188fu.ko"
+MT76="$WORK/vendor-qcacld/mt76"
+[ -d "$MT76" ] || die "mt76 missing in vendor bundle"
+grep -q "linux/kernel.h" "$MT76/agg-rx.c" || sed -i 's|#include <linux/overflow.h>|#include <linux/kernel.h>\n#include <linux/overflow.h>|' "$MT76/agg-rx.c" || true
+ext_make "$MT76" CONFIG_MT76_CORE=m CONFIG_MT76_USB=m CONFIG_MT76x0U=m CONFIG_MT76x2_COMMON=m CONFIG_MT76x2U=m
+for m in mt76 mt76-usb mt76x0 mt76x2-common mt76x2u; do
+  f=$(find "$MT76" -name "$m.ko" | head -1); [ -n "$f" ] || die "mt76 module $m.ko missing"
+  cp "$f" "$RAW/"
+done
+RTW88="$WORK/vendor-qcacld/rtw88"
+[ -d "$RTW88" ] || die "rtw88 missing in vendor bundle"
+ext_make "$RTW88" KCFLAGS="-fno-builtin-wcslen -DRX_FLAG_NO_PSDU=0 -DNL80211_SCAN_FLAG_RANDOM_SN=0" \
+  CONFIG_RTW88_CORE=m CONFIG_RTW88_USB=m CONFIG_RTW88_8723X=m CONFIG_RTW88_8723D=m \
+  CONFIG_RTW88_8723DU=m CONFIG_RTW88_8821C=m CONFIG_RTW88_8821CU=m CONFIG_RTW88_8822B=m \
+  CONFIG_RTW88_8822BU=m CONFIG_RTW88_8822C=m CONFIG_RTW88_8822CU=m
+for m in rtw88_core rtw88_usb rtw88_8723x rtw88_8723d rtw88_8723du rtw88_8821c \
+         rtw88_8821cu rtw88_8822b rtw88_8822bu rtw88_8822c rtw88_8822cu; do
+  f=$(find "$RTW88" -name "$m.ko" | head -1); [ -n "$f" ] || die "rtw88 module $m.ko missing"
+  cp "$f" "$RAW/"
+done
+ext_make "$EXT/usb-can-2-module"
+ext_cp "$EXT/usb-can-2-module/hlcan.ko"
+sed -i 's/isotp_sock_no_ioctlcmd/__maybe_unused isotp_sock_no_ioctlcmd/' "$EXT/can-isotp/isotp.c" || true
+ext_make "$EXT/can-isotp"
+ext_cp "$EXT/can-isotp/can-isotp.ko"
+ext_make "$EXT/i2c-ch341-usb"
+ext_cp "$EXT/i2c-ch341-usb/i2c-ch341-usb.ko"
+ext_make "$EXT/spi-ch341-usb"
+ext_cp "$EXT/spi-ch341-usb/spi-ch341-usb.ko"
+ext_count="$(ls "$RAW"/*.ko | wc -l)"
+[ "$ext_count" -eq 24 ] || die "external module count $ext_count != 24"
+for ko in "$RAW"/*.ko; do
+  "$TC/usr/lib/llvm-18/bin/llvm-strip" --strip-debug "$ko" || die "ext strip failed: $ko"
+  "$WORK/out-obj/scripts/sign-file" sha512 "$SIGN_KEY/signing_key.pem" \
+    "$SIGN_KEY/signing_key.x509" "$ko" || die "ext sign failed: $ko"
+  tail -c 64 "$ko" | grep -q "Module signature appended" || die "ext signature missing: $ko"
+done
+say "big batch external 24 strip+sign done"
+# Kul ginti lock: in-tree + external = 797, duplicate naam 0.
+intree_count="$(tr -d ' ' < "$WORK/out/module-count.txt")"
+total_count=$((intree_count + ext_count))
+say "modules in-tree $intree_count + external $ext_count = $total_count"
+[ "$total_count" -eq 797 ] || die "total module count $total_count != 797"
+echo "$total_count" > "$WORK/out/module-count.txt"
+for ko in "$RAW"/*.ko; do
+  printf "ext-modules/%s\t%s\t%s\n" "$(basename "$ko")" "$(stat -c%s "$ko")" \
+    "$(sha256sum "$ko" | cut -d' ' -f1)" >> "$WORK/out/abi/ko-inventory.tsv"
+done
+dup_count="$(cut -f1 "$WORK/out/abi/ko-inventory.tsv" | sed 's|.*/||' | sort | uniq -d | wc -l)"
+[ "$dup_count" -eq 0 ] || die "duplicate module names: $dup_count"
+ls "$RAW" | sort > "$WORK/out/ext-modules-list.txt"
+say "big batch total 797 duplicate 0 lock OK"
+# Stub/header/Makefile audit print (Sir sawal: khaali kya bacha, kyun):
+# bache khaali tree stock-off/dead hain, naam-list har build me proof.
+{
+  echo "=== stub audit (big batch) ==="
+  grep -c "missing Kconfig stub" "$LOG" || true
+  grep "missing Kconfig stub" "$LOG" || true
+  echo "--- empty Kconfig/Makefile/header bache (tree me) ---"
+  find drivers fs mm net kernel include -name "Kconfig*" -o -name "Makefile" -o -name "*.h" 2>/dev/null \
+    | while read -r f; do [ -f "$f" ] && [ ! -s "$f" ] && echo "empty: $f"; done | head -80
+} > "$WORK/out/stub-audit.txt" || true
+cat "$WORK/out/stub-audit.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines in log: $(cat "$WORK/out/error-count.txt")"
 command -v ccache >/dev/null && ccache -s || true
