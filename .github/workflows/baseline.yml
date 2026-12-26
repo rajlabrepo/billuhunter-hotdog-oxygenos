@@ -1,4 +1,5 @@
-name: Stock baseline (manual only - Sir approved 2026-12-24)
+name: OxygenOS NetHunter kernel
+run-name: OxygenOS NetHunter kernel ${{ github.sha }}
 
 on:
   workflow_dispatch:

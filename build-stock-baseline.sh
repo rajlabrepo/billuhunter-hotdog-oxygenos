@@ -184,7 +184,7 @@ try:
 except OSError: pass
 
 try:
-    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */ __weak void register_cpu_contex(void){} __weak void acm_fuse_init_cache(void){} __weak void acm_fuse_free_cache(void){} __weak void monitor_acm2(void){} __weak void io_block_panic(void *a,int b){} __weak void io_check_hung_detection(void){} __weak int hung_long_and_fatal_signal_pending(void *a){return 0;}\n')
+    open('kernel/oplus_link_stubs.c','w').write('#include <linux/types.h>\nstruct qpnp_pon; struct platform_device; struct task_struct;\nvoid black_screen_timer_restart(void){} void bright_screen_timer_restart(void){} void mdmreason_set(int a){} unsigned long ion_total(void){return 0;} void upload_mm_fb_kevent_to_atlas_limit(int a){} char sysctl_hung_task_oplus_kill[128]; int sysctl_hung_task_maxiowait_count; int five=5; __weak void do_poweroff_early(void){} __weak void do_restart_early(void){} /* deviation: weak empty, stock RE pending */\n')
     t=open('kernel/Makefile').read()
     if 'oplus_link_stubs' not in t: open('kernel/Makefile','a').write('\nobj-y += oplus_link_stubs.o\n')
 except OSError: pass
@@ -928,8 +928,8 @@ assert '\nint kevent_send_to_user(' in tt
 mf=pathlib.Path('drivers/soc/oplus/system/feedback/Makefile'); mt=mf.read_text()
 assert 'oplus_kevent_netlink.o' not in mt
 mf.write_text(mt+'\nobj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += oplus_kevent_netlink.o\n')
-pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\nobj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += oplus_project/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_PMICWD) += qcom_pmicwd/\n')
-pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nconfig MMAP_LOCK_OPT\n  bool "mmap lock opt"\n  default y\n\nconfig OPLUS_KEVENT_UPLOAD\n  bool "Oplus kevent upload"\n  default y\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n')
+pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\nobj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += oplus_project/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_PMICWD) += qcom_pmicwd/\nobj-$(CONFIG_OPLUS_FEATURE_ACM) += acm/\nobj-$(CONFIG_OPLUS_FEATURE_HUNG_TASK_ENHANCE) += hung_task_enhance/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE) += qcom_minidump/\n')
+pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nconfig MMAP_LOCK_OPT\n  bool "mmap lock opt"\n  default y\n\nconfig OPLUS_KEVENT_UPLOAD\n  bool "Oplus kevent upload"\n  default y\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n\nsource "drivers/soc/oplus/system/acm/Kconfig"\n\nsource "drivers/soc/oplus/system/hung_task_enhance/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_minidump/Kconfig"\n')
 print('kevent unit-34 TU written, wrapper stays commented, system wiring written')
 PYEOF
 python3 - <<'PYEOF2'
@@ -1043,6 +1043,48 @@ echo "CONFIG_WIREGUARD=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 git -C "$WORK/donor-ksu" archive 2d7410f63551fc1e8c0aa782e9cefe8d62011dd8 include/uapi/linux/wireguard.h | tar -x -C . || die "wireguard uapi extract failed"
 sed -i '1i struct __kernel_timespec { long long tv_sec; long long tv_nsec; };' drivers/net/wireguard/netlink.c
 say "WireGuard layer done"
+
+# Vendor layer-1 (both-Muse final approval 2026-12-26): official OnePlusOSS
+# modules repo at pin, acm/hung_task_enhance/qcom_minidump real code,
+# 7 weak definitions retired above. H.33 sync vs kernel H.40 skew noted.
+say "Vendor layer-1: fetching OnePlusOSS modules repo"
+git clone -q --filter=blob:none https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8150 "$WORK/donor-vendor" || die "vendor clone failed"
+git -C "$WORK/donor-vendor" fetch -q --depth=1 origin 993439581252cf872cd3c184ed3eb9e0f286f4c3 || die "vendor pin fetch failed"
+git -C "$WORK/donor-vendor" checkout -q 993439581252cf872cd3c184ed3eb9e0f286f4c3 || die "vendor checkout failed"
+test "$(git -C "$WORK/donor-vendor" rev-parse HEAD)" = "993439581252cf872cd3c184ed3eb9e0f286f4c3" || die "vendor pin drift"
+VSRC="$WORK/donor-vendor/vendor/oplus/kernel/system"
+for spec in \
+  "acm/acm.c 43975" "acm/acm.h 4797" "acm/Kconfig 726" "acm/Makefile 41" \
+  "hung_task_enhance/hung_task_enhance.c 8363" "hung_task_enhance/Kconfig 509" "hung_task_enhance/Makefile 164" \
+  "qcom_minidump/qcom_minidump_enhance.c 6838" "qcom_minidump/get_regs.S 857" "qcom_minidump/Kconfig 281" "qcom_minidump/Makefile 234"; do
+  set -- $spec
+  test -s "$VSRC/$1" || die "vendor file missing: $1"
+  test "$(stat -c%s "$VSRC/$1")" = "$2" || die "vendor file size mismatch: $1"
+  mkdir -p "drivers/soc/oplus/system/$(dirname "$1")"
+  rm -f "drivers/soc/oplus/system/$1"
+  cp "$VSRC/$1" "drivers/soc/oplus/system/$1" || die "vendor copy failed: $1"
+done
+for spec in "oplus_signal.h 667" "hung_task_enhance.h 1125" "qcom_minidump_enhance.h 512"; do
+  set -- $spec
+  test -s "$VSRC/include/$1" || die "vendor header missing: $1"
+  test "$(stat -c%s "$VSRC/include/$1")" = "$2" || die "vendor header size mismatch: $1"
+  mkdir -p include/soc/oplus/system
+  rm -f "include/soc/oplus/system/$1"
+  cp "$VSRC/include/$1" "include/soc/oplus/system/$1" || die "vendor header copy failed: $1"
+done
+grep -q "register_cpu_contex" drivers/soc/oplus/system/qcom_minidump/qcom_minidump_enhance.c || die "register_cpu_contex definition missing"
+grep -q "monitor_acm2" drivers/soc/oplus/system/acm/acm.c || die "monitor_acm2 definition missing"
+grep -q "acm_fuse_init_cache" drivers/soc/oplus/system/acm/acm.c || die "acm_fuse_init_cache definition missing"
+grep -q "acm_fuse_free_cache" drivers/soc/oplus/system/acm/acm.c || die "acm_fuse_free_cache definition missing"
+grep -q "io_block_panic" drivers/soc/oplus/system/hung_task_enhance/hung_task_enhance.c || die "io_block_panic definition missing"
+grep -q "io_check_hung_detection" drivers/soc/oplus/system/hung_task_enhance/hung_task_enhance.c || die "io_check_hung_detection definition missing"
+grep -q "hung_long_and_fatal_signal_pending" include/soc/oplus/system/oplus_signal.h || die "hung_long inline missing in oplus_signal.h"
+for s in register_cpu_contex acm_fuse_init_cache acm_fuse_free_cache monitor_acm2 io_block_panic io_check_hung_detection hung_long_and_fatal_signal_pending; do
+  ! grep -q "__weak.*$s" kernel/oplus_link_stubs.c || die "weak still present: $s"
+done
+grep -q "acm/" drivers/soc/oplus/system/Makefile || die "system Makefile acm wiring missing"
+grep -q "hung_task_enhance/Kconfig" drivers/soc/oplus/system/Kconfig || die "system Kconfig hung wiring missing"
+say "Vendor layer-1: official acm/hung/minidump copied, 7 weaks retired"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
@@ -1203,6 +1245,14 @@ grep -q '^CONFIG_LOCALVERSION="-perf+"$' "$WORK/out-obj/.config" || die "CONFIG_
 ! grep -q "^CONFIG_MEMLEAK_DETECT_THREAD=y" "$WORK/out-obj/.config" || die "CONFIG_MEMLEAK_DETECT_THREAD unexpectedly enabled (stock off)"
 ! grep -q "^CONFIG_SVELTE=y" "$WORK/out-obj/.config" || die "CONFIG_SVELTE unexpectedly enabled (stock off)"
 ! grep -q "^CONFIG_OPLUS_HEALTHINFO=y" "$WORK/out-obj/.config" || die "CONFIG_OPLUS_HEALTHINFO unexpectedly enabled (excluded layer)"
+for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_OPLUS_FEATURE_HUNG_TASK_ENHANCE=y CONFIG_OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE=y; do
+  grep -q "^$cfg" "$WORK/out-obj/.config" || die "Vendor layer-1 config assertion failed: $cfg"
+  say "Vendor layer-1 config OK: $cfg"
+done
+grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
+grep -q "^final .config exact-match: 784$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 784"
+grep -q "^changed: 3$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 3"
+grep -q "^dropped/absent: 23$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 23"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
