@@ -992,11 +992,11 @@ say "Vendor layer-1: official acm/hung/minidump copied, 7 weaks retired"
 
 # L-R1 kevent official replace: khud-likha unit-34 TU retire, official
 # secureguard/keventupload/oplus_kevent_upload.c (3741 B) same protocol.
-KSRC="$WORK/donor-vendor/vendor/oplus/kernel/secureguard/keventupload/oplus_kevent_upload.c"
-test -s "$KSRC" || die "official kevent file missing"
-test "$(stat -c%s "$KSRC")" = "3741" || die "official kevent size mismatch"
+KEVSRC="$WORK/donor-vendor/vendor/oplus/kernel/secureguard/keventupload/oplus_kevent_upload.c"
+test -s "$KEVSRC" || die "official kevent file missing"
+test "$(stat -c%s "$KEVSRC")" = "3741" || die "official kevent size mismatch"
 rm -f drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c
-cp "$KSRC" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent copy failed"
+cp "$KEVSRC" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent copy failed"
 test "$(stat -c%s drivers/soc/oplus/system/feedback/oplus_kevent_upload.c)" = "3741" || die "official kevent copied size mismatch"
 ! test -e drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c || die "khud-likha kevent TU still present"
 grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent definition missing"
@@ -2283,6 +2283,7 @@ tar --no-same-owner -xJf "$REPO_DIR/ext-drivers.tar.xz" -C "$EXT" || die "ext bu
 ext_make() {
   local dir="$1"; shift
   [ -d "$dir" ] || die "external driver source missing: $dir"
+  [ -f "$KSRC/Makefile" ] || die "kernel source dir invalid: $KSRC"
   make -C "$KSRC" O="$WORK/out-obj" -j"$(nproc)" M="$dir" \
     CC="$CC_USE" LD="$TC/usr/lib/llvm-18/bin/ld.lld" \
     AR="$TC/usr/lib/llvm-18/bin/llvm-ar" NM="$TC/usr/lib/llvm-18/bin/llvm-nm" \
