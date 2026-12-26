@@ -999,7 +999,7 @@ cp "$KSRC" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "offic
 test "$(stat -c%s drivers/soc/oplus/system/feedback/oplus_kevent_upload.c)" = "3741" || die "official kevent copied size mismatch"
 ! test -e drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c || die "khud-likha kevent TU still present"
 grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent definition missing"
-test "$(grep -c "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/*.c | awk -F: '{s+=$NF} END {print s}')" = "1" || die "kevent_send_to_user definition count != 1"
+python3 -c "import pathlib,re,glob; n=sum(len(re.findall(r'^int kevent_send_to_user', re.sub(r'/\*.*?\*/','',pathlib.Path(f).read_text(),flags=re.S), flags=re.M)) for f in glob.glob('drivers/soc/oplus/system/feedback/*.c')); assert n==1, f'kevent_send_to_user active definition count {n} != 1'" || die "kevent_send_to_user definition count != 1"
 test "$(grep -c "EXPORT_SYMBOL(kevent_send_to_user)" drivers/soc/oplus/system/feedback/*.c | awk -F: '{s+=$NF} END {print s}')" = "1" || die "kevent EXPORT_SYMBOL count != 1"
 grep -q "obj-\$(CONFIG_OPLUS_KEVENT_UPLOAD) += oplus_kevent_upload.o" drivers/soc/oplus/system/feedback/Makefile || die "kevent official obj line missing"
 ! grep -q "oplus_kevent_netlink" drivers/soc/oplus/system/feedback/Makefile || die "kevent netlink obj still present"
