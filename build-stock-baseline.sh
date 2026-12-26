@@ -1005,6 +1005,28 @@ grep -q "obj-\$(CONFIG_OPLUS_KEVENT_UPLOAD) += oplus_kevent_upload.o" drivers/so
 ! grep -q "oplus_kevent_netlink" drivers/soc/oplus/system/feedback/Makefile || die "kevent netlink obj still present"
 say "L-R1 kevent official replace done"
 
+# L-R2 touch4+FP3 vendor files: donor trees ke sirf 7 diff file official
+# vendor pin se overwrite; switch_headset_state definition isi layer se.
+for spec in \
+  "vendor/oplus/kernel/touchpanel/oplus_touchscreen/touchpanel_common_driver.c drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c 284656" \
+  "vendor/oplus/kernel/touchpanel/oplus_touchscreen/touchpanel_common.h drivers/input/touchscreen/oplus_touchscreen/touchpanel_common.h 45393" \
+  "vendor/oplus/kernel/touchpanel/oplus_touchscreen/Synaptics/Syna_tcm_oncell/synaptics_tcm_oncell.c drivers/input/touchscreen/oplus_touchscreen/Synaptics/Syna_tcm_oncell/synaptics_tcm_oncell.c 192383" \
+  "vendor/oplus/kernel/touchpanel/oplus_touchscreen/Synaptics/Syna_tcm_oncell/synaptics_tcm_oncell.h drivers/input/touchscreen/oplus_touchscreen/Synaptics/Syna_tcm_oncell/synaptics_tcm_oncell.h 18427" \
+  "vendor/oplus/secure/biometrics/fingerprints/bsp/drivers/goodix_optical_fp/gf_spi.c drivers/input/oplus_fp_drivers/goodix_optical_fp/gf_spi.c 29048" \
+  "vendor/oplus/secure/biometrics/fingerprints/bsp/drivers/goodix_optical_fp/gf_spi_tee.c drivers/input/oplus_fp_drivers/goodix_optical_fp/gf_spi_tee.c 30302" \
+  "vendor/oplus/secure/biometrics/fingerprints/bsp/drivers/oplus_fp_common/oplus_fp_common.c drivers/input/oplus_fp_drivers/oplus_fp_common/oplus_fp_common.c 17676"; do
+  set -- $spec
+  test -s "$WORK/donor-vendor/$1" || die "vendor L-R2 file missing: $1"
+  test "$(stat -c%s "$WORK/donor-vendor/$1")" = "$3" || die "vendor L-R2 size mismatch: $1"
+  test -e "$2" || die "donor L-R2 dest missing: $2"
+  cp "$WORK/donor-vendor/$1" "$2" || die "vendor L-R2 copy failed: $2"
+  test "$(stat -c%s "$2")" = "$3" || die "vendor L-R2 copied size mismatch: $2"
+done
+grep -q "switch_headset_state" drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c || die "switch_headset_state definition missing"
+test "$(grep -c "EXPORT_SYMBOL(switch_headset_state)" drivers/input/touchscreen/oplus_touchscreen/touchpanel_common_driver.c)" = "1" || die "switch_headset_state EXPORT count != 1"
+! grep -q "tp_gesture_enable_flag_oncell\|tp_fp_enable_flag" kernel/oplus_link_stubs.c || die "retired touch stub still present"
+say "L-R2 touch4+FP3 vendor replace done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
