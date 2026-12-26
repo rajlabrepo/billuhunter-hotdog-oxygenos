@@ -825,112 +825,12 @@ f=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c'); t=f.read_text()
 old="/*\nint kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}*/"
 assert t.count(old)==1, "kevent commented wrapper anchor count != 1"
 assert 'oplus_kevent.h' not in t, "kernel_fb.c unexpectedly includes oplus_kevent.h"
-tu=pathlib.Path('drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c')
-tu.write_text(r'''/* SPDX-License-Identifier: GPL-2.0-only */
-/* Stock F.22 kevent raw-netlink unit-34 protocol, RE-proven 2026-12-25.
- * Registration-only receive handshake; fb_guard path stays separate. */
-#include <linux/init.h>
-#include <linux/kernel.h>
-#include <linux/module.h>
-#include <linux/netlink.h>
-#include <linux/oplus_kevent.h>
-#include <linux/skbuff.h>
-#include <linux/string.h>
-#include <net/net_namespace.h>
-#include <net/sock.h>
-
-static struct sock *kevent_sock;
-static unsigned int kevent_pid;
-
-void kernel_kevent_receive(struct sk_buff *skb)
-{
-	struct nlmsghdr *nlh;
-
-	if (skb->len >= NLMSG_HDRLEN) {
-		nlh = nlmsg_hdr(skb);
-		if (nlh->nlmsg_len >= NLMSG_HDRLEN &&
-		    skb->len >= nlh->nlmsg_len) {
-			kevent_pid = nlh->nlmsg_pid;
-			printk("[KEVENT_UPLOAD]kevent_pid is %u ..\n",
-			       kevent_pid);
-		}
-	}
-	kfree_skb(skb);
-}
-
-int kevent_send_to_user(struct kernel_packet_info *userinfo)
-{
-	struct sk_buff *skb;
-	struct nlmsghdr *nlh;
-	size_t size;
-	int ret;
-
-	if (userinfo->payload_length >= 2048) {
-		printk("kevent_send_to_user: payload_length out of range\n");
-		return -1;
-	}
-	size = sizeof(struct kernel_packet_info) + userinfo->payload_length;
-	skb = nlmsg_new(size, GFP_KERNEL);
-	if (!skb) {
-		printk("kevent_send_to_user: skbuff alloc_skb failed\n");
-		return -1;
-	}
-	nlh = nlmsg_put(skb, 0, 0, 0, size, 0);
-	if (!nlh) {
-		printk("nlmsg_put failaure\n");
-		kfree_skb(skb);
-		return -1;
-	}
-	memset(nlmsg_data(nlh), 0, size);
-	memcpy(nlmsg_data(nlh), userinfo, size);
-	nlmsg_end(skb, nlh);
-	NETLINK_CB(skb).portid = 0;
-	ret = netlink_unicast(kevent_sock, skb, kevent_pid, MSG_DONTWAIT);
-	if (ret < 0) {
-		printk("kevent_send_to_user: netlink_unicast: can not unicast skbuff, ret is %d\n",
-		       ret);
-		return 1;
-	}
-	return 0;
-}
-EXPORT_SYMBOL(kevent_send_to_user);
-
-static int __init netlink_kevent_init(void)
-{
-	struct netlink_kernel_cfg cfg = {
-		.input = kernel_kevent_receive,
-	};
-
-	kevent_sock = netlink_kernel_create(&init_net, NETLINK_OPLUS_KEVENT,
-					    &cfg);
-	if (!kevent_sock) {
-		printk("[KEVENT_UPLOAD]Can not create a netlink socket...\n");
-		return -1;
-	}
-	return 0;
-}
-
-static void __exit netlink_kevent_exit(void)
-{
-	if (kevent_sock)
-		sock_release(kevent_sock->sk_socket);
-}
-
-module_init(netlink_kevent_init);
-module_exit(netlink_kevent_exit);
-MODULE_LICENSE("GPL");
-''')
-tt=tu.read_text()
-for token in ('NETLINK_OPLUS_KEVENT','netlink_kernel_create','EXPORT_SYMBOL(kevent_send_to_user)'):
-    assert tt.count(token)==1, token+' count != 1'
-assert tt.count('kernel_kevent_receive')==2, 'kernel_kevent_receive def+cfg count != 2'
-assert '\nint kevent_send_to_user(' in tt
 mf=pathlib.Path('drivers/soc/oplus/system/feedback/Makefile'); mt=mf.read_text()
-assert 'oplus_kevent_netlink.o' not in mt
-mf.write_text(mt+'\nobj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += oplus_kevent_netlink.o\n')
+assert 'oplus_kevent_netlink.o' not in mt and 'oplus_kevent_upload.o' not in mt
+mf.write_text(mt+'\nobj-$(CONFIG_OPLUS_KEVENT_UPLOAD) += oplus_kevent_upload.o\n')
 pathlib.Path('drivers/soc/oplus/system/Makefile').write_text('obj-$(CONFIG_OPLUS_FEATURE_FEEDBACK) += feedback/\nobj-$(CONFIG_OPLUS_FEATURE_OPROJECT) += oplus_project/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_PMICWD) += qcom_pmicwd/\nobj-$(CONFIG_OPLUS_FEATURE_ACM) += acm/\nobj-$(CONFIG_OPLUS_FEATURE_HUNG_TASK_ENHANCE) += hung_task_enhance/\nobj-$(CONFIG_OPLUS_FEATURE_QCOM_MINIDUMP_ENHANCE) += qcom_minidump/\n')
 pathlib.Path('drivers/soc/oplus/system/Kconfig').write_text('config OPLUS_SYSTEM_KERNEL\n  bool "Oplus system kernel"\n  default y\n  help\n    Oplus system kernel layer.\n\nconfig MMAP_LOCK_OPT\n  bool "mmap lock opt"\n  default y\n\nconfig OPLUS_KEVENT_UPLOAD\n  bool "Oplus kevent upload"\n  default y\n\nsource "drivers/soc/oplus/system/feedback/Kconfig"\n\nsource "drivers/soc/oplus/system/oplus_project/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_pmicwd/Kconfig"\n\nsource "drivers/soc/oplus/system/acm/Kconfig"\n\nsource "drivers/soc/oplus/system/hung_task_enhance/Kconfig"\n\nsource "drivers/soc/oplus/system/qcom_minidump/Kconfig"\n')
-print('kevent unit-34 TU written, wrapper stays commented, system wiring written')
+print('kevent official wiring written, wrapper stays commented, system wiring written')
 PYEOF
 python3 - <<'PYEOF2'
 import pathlib, re
@@ -969,8 +869,7 @@ c.write_text(ct.replace('strcmp("T0",get_PCB_Version()) == 0','get_PCB_Version()
 print('boot/project/pmicwd wiring + header fix done, force_shutdown stripped')
 PYEOF2
 python3 -c "import pathlib; t=pathlib.Path('drivers/soc/oplus/system/feedback/kernel_fb.c').read_text(); old='/*\nint kevent_send_to_user(struct kernel_packet_info *userinfo)\n{\n\treturn fb_kevent_send_to_user(userinfo);\n}*/'; assert t.count(old)==1 and t.count('int kevent_send_to_user')==1, 'kevent fb_guard alias active or wrapper anchor changed'" || die "kevent fb_guard alias still present"
-grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c || die "kevent unit-34 TU missing"
-grep -q "oplus_kevent_netlink.o" drivers/soc/oplus/system/feedback/Makefile || die "kevent unit-34 Makefile wiring missing"
+grep -q "oplus_kevent_upload.o" drivers/soc/oplus/system/feedback/Makefile || die "kevent official Makefile wiring missing"
 grep -q "kernel_fb.o" drivers/soc/oplus/system/feedback/Makefile || die "feedback Makefile wiring missing"
 echo "CONFIG_OPLUS_SYSTEM_KERNEL=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 echo "CONFIG_OPLUS_FEATURE_FEEDBACK=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
@@ -1089,6 +988,22 @@ grep -q "static int five = 5" include/soc/oplus/system/hung_task_enhance.h || di
 grep -q "acm/" drivers/soc/oplus/system/Makefile || die "system Makefile acm wiring missing"
 grep -q "hung_task_enhance/Kconfig" drivers/soc/oplus/system/Kconfig || die "system Kconfig hung wiring missing"
 say "Vendor layer-1: official acm/hung/minidump copied, 7 weaks retired"
+
+# L-R1 kevent official replace: khud-likha unit-34 TU retire, official
+# secureguard/keventupload/oplus_kevent_upload.c (3741 B) same protocol.
+KSRC="$WORK/donor-vendor/vendor/oplus/kernel/secureguard/keventupload/oplus_kevent_upload.c"
+test -s "$KSRC" || die "official kevent file missing"
+test "$(stat -c%s "$KSRC")" = "3741" || die "official kevent size mismatch"
+rm -f drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c
+cp "$KSRC" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent copy failed"
+test "$(stat -c%s drivers/soc/oplus/system/feedback/oplus_kevent_upload.c)" = "3741" || die "official kevent copied size mismatch"
+! test -e drivers/soc/oplus/system/feedback/oplus_kevent_netlink.c || die "khud-likha kevent TU still present"
+grep -q "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/oplus_kevent_upload.c || die "official kevent definition missing"
+test "$(grep -c "^int kevent_send_to_user" drivers/soc/oplus/system/feedback/*.c | awk -F: '{s+=$NF} END {print s}')" = "1" || die "kevent_send_to_user definition count != 1"
+test "$(grep -c "EXPORT_SYMBOL(kevent_send_to_user)" drivers/soc/oplus/system/feedback/*.c | awk -F: '{s+=$NF} END {print s}')" = "1" || die "kevent EXPORT_SYMBOL count != 1"
+grep -q "obj-\$(CONFIG_OPLUS_KEVENT_UPLOAD) += oplus_kevent_upload.o" drivers/soc/oplus/system/feedback/Makefile || die "kevent official obj line missing"
+! grep -q "oplus_kevent_netlink" drivers/soc/oplus/system/feedback/Makefile || die "kevent netlink obj still present"
+say "L-R1 kevent official replace done"
 
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
