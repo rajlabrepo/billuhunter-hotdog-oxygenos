@@ -1229,6 +1229,66 @@ grep -q "^config MMC_SDHCI_MSM" drivers/mmc/host/Kconfig || die "MMC_SDHCI_MSM p
 grep -q "^config PWRSEQ_EMMC" drivers/mmc/core/Kconfig || die "PWRSEQ_EMMC pristine symbol missing"
 say "L-V2 MMC vendor tree done"
 
+# L-V3 FG_TASK_UID + FG_IO_OPT official trees: stock =y dono,
+# defconfig me lines pehle se hain (831/867), stub Kconfig ki wajah
+# se drop hoti thi; config append nahi, sirf tree copy. Pristine
+# wiring: fs/proc/Kconfig oplus_healthinfo source + obj-y,
+# block/Kconfig+Makefile FG_IO_OPT (EnvConfig macro gate, CONFIG
+# bypass nahi). HEALTHINFO/JANK off barkarar: cpuload/jank obj
+# CONFIG gate ke andar hain; defconfig stock JANK_INFO=y hai, isliye
+# not-set append lazmi warna Kconfig milte hi on ho jayega.
+# Header takraav: FG on hote hi blk.h/vmscan.c asal oplus_fg.h
+# maangte hain (ab tak khaali stub, config off tha); vendor header
+# ka relative ../fs/fg_uid/fg_uid.h hamare layout me nahi banta,
+# isliye fg_uid.h saath copy + ek-line include adaptation.
+# oplus_ion.h/memory_monitor/jank header stub hi rahenge
+# (HEALTHINFO layer alag faisla). Trace header include/trace me,
+# TRACE_INCLUDE_PATH ../../block/... wahi se sahi banta hai.
+# Stub/compat me fg symbol 0.
+FGSRC="$WORK/donor-vendor/vendor/oplus/kernel/oplus_performance"
+[ -d "$FGSRC/oplus_healthinfo/fs" ] || die "vendor healthinfo fs tree missing"
+[ -d "$FGSRC/oplus_foreground_io_opt" ] || die "vendor fg_io_opt tree missing"
+rm -rf fs/proc/oplus_healthinfo
+cp -r "$FGSRC/oplus_healthinfo/fs" fs/proc/oplus_healthinfo || die "fs/proc/oplus_healthinfo copy failed"
+test "$(find fs/proc/oplus_healthinfo -type f | wc -l)" = "7" || die "healthinfo fs file count != 7"
+for spec in "Kconfig 347" "Makefile 216" "oplus_cpuload.c 2326" "oplus_jank_monitor.c 4650" "fg_uid/Makefile 19" "fg_uid/fg_uid.c 2466" "fg_uid/fg_uid.h 364"; do
+  set -- $spec
+  test -s "fs/proc/oplus_healthinfo/$1" || die "healthinfo fs file missing: $1"
+  test "$(stat -c%s "fs/proc/oplus_healthinfo/$1")" = "$2" || die "healthinfo fs size mismatch: $1"
+done
+rm -rf block/oplus_foreground_io_opt
+cp -r "$FGSRC/oplus_foreground_io_opt" block/oplus_foreground_io_opt || die "block/oplus_foreground_io_opt copy failed"
+test "$(find block/oplus_foreground_io_opt -type f | wc -l)" = "6" || die "fg_io_opt file count != 6"
+for spec in "Kconfig 273" "Makefile 153" "oplus_foreground_io_opt.c 3765" "oplus_foreground_io_opt.h 903" "oplus_high_prio_task.c 2158" "trace/oplus_foreground_io_opt_trace.h 1139"; do
+  set -- $spec
+  test -s "block/oplus_foreground_io_opt/$1" || die "fg_io_opt file missing: $1"
+  test "$(stat -c%s "block/oplus_foreground_io_opt/$1")" = "$2" || die "fg_io_opt size mismatch: $1"
+done
+grep -q '^source fs/proc/oplus_healthinfo/Kconfig' fs/proc/Kconfig || die "oplus_healthinfo Kconfig wiring missing"
+grep -Eq 'obj-y[[:space:]]*\+=[[:space:]]*oplus_healthinfo/' fs/proc/Makefile || die "oplus_healthinfo Makefile wiring missing"
+grep -q '^source block/oplus_foreground_io_opt/Kconfig' block/Kconfig || die "fg_io_opt Kconfig wiring missing"
+grep -Eq 'obj-\$\(CONFIG_OPLUS_FG_IO_OPT\)[[:space:]]*\+=[[:space:]]*oplus_foreground_io_opt/' block/Makefile || die "fg_io_opt Makefile wiring missing"
+grep -q "^config FG_TASK_UID" fs/proc/oplus_healthinfo/Kconfig || die "FG_TASK_UID Kconfig symbol missing"
+grep -q "^config OPLUS_JANK_INFO" fs/proc/oplus_healthinfo/Kconfig || die "OPLUS_JANK_INFO Kconfig symbol missing"
+grep -q "^config OPLUS_FG_IO_OPT" block/oplus_foreground_io_opt/Kconfig || die "OPLUS_FG_IO_OPT Kconfig symbol missing"
+grep -Eq 'obj-\$\(CONFIG_FG_TASK_UID\)[[:space:]]*\+=[[:space:]]*fg_uid/' fs/proc/oplus_healthinfo/Makefile || die "fg_uid obj missing"
+grep -Eq 'obj-\$\(CONFIG_OPLUS_HEALTHINFO\)[[:space:]]*\+=[[:space:]]*oplus_cpuload\.o' fs/proc/oplus_healthinfo/Makefile || die "cpuload HEALTHINFO gate missing"
+grep -Eq 'obj-\$\(CONFIG_OPLUS_JANK_INFO\)[[:space:]]*\+=[[:space:]]*oplus_jank_monitor\.o' fs/proc/oplus_healthinfo/Makefile || die "jank JANK gate missing"
+mkdir -p include/linux/oplus_healthinfo
+cp "$FGSRC/oplus_healthinfo/include/oplus_fg.h" include/linux/oplus_healthinfo/oplus_fg.h || die "oplus_fg.h copy failed"
+test "$(stat -c%s include/linux/oplus_healthinfo/oplus_fg.h)" = "720" || die "oplus_fg.h size mismatch"
+cp fs/proc/oplus_healthinfo/fg_uid/fg_uid.h include/linux/oplus_healthinfo/fg_uid.h || die "fg_uid.h copy failed"
+python3 - <<'PYEOF'
+f='include/linux/oplus_healthinfo/oplus_fg.h'; t=open(f).read()
+old='#include "../fs/fg_uid/fg_uid.h"'
+assert t.count(old)==1, 'oplus_fg.h fg_uid include count != 1'
+open(f,'w').write(t.replace(old,'#include <linux/oplus_healthinfo/fg_uid.h>'))
+print('[baseline] oplus_fg.h include adaptation done')
+PYEOF
+cp block/oplus_foreground_io_opt/trace/oplus_foreground_io_opt_trace.h include/trace/oplus_foreground_io_opt_trace.h || die "fg trace header copy failed"
+echo "# CONFIG_OPLUS_JANK_INFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
+say "L-V3 FG vendor trees done"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1402,6 +1462,10 @@ done
 for cfg in CONFIG_MMC_SDHCI_PCI CONFIG_MMC_RING_BUFFER; do
   grep -Eq "^$cfg=[ym]" "$WORK/out-obj/.config" && die "$cfg stock-off toota"
 done
+for cfg in CONFIG_FG_TASK_UID CONFIG_OPLUS_FG_IO_OPT; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config"
+done
+grep -Eq "^CONFIG_OPLUS_JANK_INFO=[ym]" "$WORK/out-obj/.config" && die "CONFIG_OPLUS_JANK_INFO off barkarar toota (healthinfo layer alag)"
 grep "^CONFIG_OPLUS_FW_UPDATE=" "$WORK/out-obj/.config"
 grep -q "^CONFIG_EXT4_FS=y" "$WORK/out-obj/.config" || die "CONFIG_EXT4_FS not set in final .config"
 grep "^CONFIG_EXT4_FS=" "$WORK/out-obj/.config"
