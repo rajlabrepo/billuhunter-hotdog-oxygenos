@@ -1589,6 +1589,84 @@ done
 curl -fsSL --retry 3 -o drivers/media/rc/ir-imon-decoder.c \
   "$DONOR_RAW/drivers/media/rc/ir-imon-decoder.c" || die "ir-imon-decoder fetch failed"
 [ "$(stat -c%s drivers/media/rc/ir-imon-decoder.c)" -eq 7804 ] || die "ir-imon-decoder size mismatch"
+# RC fix (big batch FAIL1): keymap RC_MAP defines + imon minimal backport.
+# Deviation: decoder ka lirc_scancode event hataaya (pristine 4.14 core me
+# ir_lirc_scancode_event hai hi nahi); mouse/key path barkarar.
+python3 - <<'PYEOF'
+def patch(f, pairs):
+    s = open(f).read()
+    for old, new in pairs:
+        assert s.count(old) == 1, (f, old[:60], s.count(old))
+        s = s.replace(old, new, 1)
+    open(f, 'w').write(s)
+
+f = 'include/media/rc-map.h'
+s = open(f).read()
+defines = [
+    ('RC_MAP_ASTROMETA_T2HYBRID', 'rc-astrometa-t2hybrid'),
+    ('RC_MAP_HISI_POPLAR', 'rc-hisi-poplar'),
+    ('RC_MAP_HISI_TV_DEMO', 'rc-hisi-tv-demo'),
+    ('RC_MAP_IMON_RSC', 'rc-imon-rsc'),
+    ('RC_MAP_TANGO', 'rc-tango'),
+]
+for name, _ in defines:
+    assert s.count(name) == 0, name
+anchor = '#define RC_MAP_IMON_PAD                  "rc-imon-pad"\n'
+assert s.count(anchor) == 1
+block = ''.join('#define %-32s "%s"\n' % (n, v) for n, v in defines)
+s = s.replace(anchor, anchor + block, 1)
+for name, _ in defines:
+    assert s.count(name) == 1, name
+open(f, 'w').write(s)
+patch(f, [
+    ('\tRC_PROTO_CEC\t\t= 22,\n',
+     '\tRC_PROTO_CEC\t\t= 22,\n\tRC_PROTO_IMON\t\t= 23,\n'),
+    ('#define RC_PROTO_BIT_CEC\t\tBIT_ULL(RC_PROTO_CEC)\n',
+     '#define RC_PROTO_BIT_CEC\t\tBIT_ULL(RC_PROTO_CEC)\n'
+     '#define RC_PROTO_BIT_IMON\t\tBIT_ULL(RC_PROTO_IMON)\n'),
+    ('\t\t\t RC_PROTO_BIT_XMP | RC_PROTO_BIT_CEC)\n',
+     '\t\t\t RC_PROTO_BIT_XMP | RC_PROTO_BIT_CEC | RC_PROTO_BIT_IMON)\n'),
+    ('\t\t\t RC_PROTO_BIT_XMP)\n',
+     '\t\t\t RC_PROTO_BIT_XMP | RC_PROTO_BIT_IMON)\n'),
+])
+patch('drivers/media/rc/rc-core-priv.h', [
+    ('\t} xmp;\n};\n',
+     '\t} xmp;\n'
+     '\tstruct imon_dec {\n'
+     '\t\tint state;\n'
+     '\t\tint count;\n'
+     '\t\tint last_chk;\n'
+     '\t\tunsigned int bits;\n'
+     '\t\tbool stick_keyboard;\n'
+     '\t\tstruct input_dev *idev;\n'
+     '\t\tchar name[64];\n'
+     '\t} imon;\n'
+     '};\n'),
+])
+patch('drivers/media/rc/rc-main.c', [
+    ('\t[RC_PROTO_CEC] = { .name = "cec", .repeat_period = 550 },\n',
+     '\t[RC_PROTO_CEC] = { .name = "cec", .repeat_period = 550 },\n'
+     '\t[RC_PROTO_IMON] = { .name = "imon",\n'
+     '\t\t.scancode_bits = 0xffffffff, .repeat_period = 250 },\n'),
+    ('\t{ RC_PROTO_BIT_CEC,\t"cec",\t\tNULL\t\t\t},\n',
+     '\t{ RC_PROTO_BIT_CEC,\t"cec",\t\tNULL\t\t\t},\n'
+     '\t{ RC_PROTO_BIT_IMON,\t"imon",\t\t"ir-imon-decoder"\t},\n'),
+])
+f = 'drivers/media/rc/ir-imon-decoder.c'
+s = open(f).read()
+old = ('\t\t\tstruct lirc_scancode lsc = {\n'
+       '\t\t\t\t.scancode = imon->bits,\n'
+       '\t\t\t\t.rc_proto = RC_PROTO_IMON,\n'
+       '\t\t\t};\n'
+       '\n'
+       '\t\t\tir_lirc_scancode_event(dev, &lsc);\n'
+       '\n')
+assert s.count(old) == 1
+s = s.replace(old, '', 1)
+assert 'lirc_scancode' not in s
+open(f, 'w').write(s)
+print('[baseline] RC keymap defines + imon backport done')
+PYEOF
 python3 - <<'PYEOF'
 f = 'drivers/media/rc/Kconfig'
 s = open(f).read()
@@ -1605,7 +1683,9 @@ open(f, 'w').write(s.replace(old, block + old, 1))
 print('[baseline] IR_IMON_DECODER Kconfig added')
 PYEOF
 grep -q "ir-imon-decoder.o" drivers/media/rc/Makefile || \
-  printf 'obj-$(CONFIG_IR_IMON_DECODER) += ir-imon-decoder.o\n' >> drivers/media/rc/Makefile
+  printf '\nobj-$(CONFIG_IR_IMON_DECODER) += ir-imon-decoder.o\n' >> drivers/media/rc/Makefile
+[ "$(grep -c '^obj-$(CONFIG_IR_IMON_DECODER)' drivers/media/rc/Makefile)" -eq 1 ] || die "imon Makefile line count != 1"
+[ "$(grep -c 'oobj-' drivers/media/rc/Makefile)" -eq 0 ] || die "imon Makefile oobj- chipka hua"
 say "big batch donor keymaps+imon+ucan done"
 # BBR2 deep port: patch ke 7 hunk OOS TCP par fail (simulation proof:
 # tcp.h 2, net/tcp.h 2, tcp.c 1, tcp_output.c 2), baaki lagte hain.
