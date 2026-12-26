@@ -1664,6 +1664,13 @@ old = ('\t\t\tstruct lirc_scancode lsc = {\n'
 assert s.count(old) == 1
 s = s.replace(old, '', 1)
 assert 'lirc_scancode' not in s
+# Deviation: handler .carrier/.min_timeout hint hataaye (pristine 4.14
+# ir_raw_handler me ye field nahi, core padhta bhi nahi; vyavhaar antar shunya).
+for hint in ('\t.carrier\t= 38000,\n',
+             '\t.min_timeout\t= IMON_UNIT * IMON_BITS * 2,\n'):
+    assert s.count(hint) == 1, hint
+    s = s.replace(hint, '', 1)
+assert '.carrier' not in s and '.min_timeout' not in s
 open(f, 'w').write(s)
 print('[baseline] RC keymap defines + imon backport done')
 PYEOF
