@@ -1289,6 +1289,115 @@ cp block/oplus_foreground_io_opt/trace/oplus_foreground_io_opt_trace.h include/t
 echo "# CONFIG_OPLUS_JANK_INFO is not set" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "L-V3 FG vendor trees done"
 
+# L-G1 Display (teen-prep proposal 2026-12-26, both-Muse sahmati):
+# kcal+dimmer, klapse, kprofiles, wake gestures. Patches repo patches/
+# se (OOS copy), apply_patch helper build-oxygenos.sh se port. Fragment
+# ke 5 deferred symbol (AUTO_KPROFILES_MSM_DRM, DRM_MSM_KCAL_CTRL,
+# KLAPSE, KPROFILES, WAKE_GESTURES) source lagte hi auto-enable;
+# defconfig append nahi. KLAPSE->KCAL hard dependency: klapse.c
+# sde_hw_kcal unconditional use karta hai, Kconfig me depends joda +
+# final .config dono =y assert. EnvConfig takraav nahi (verify:
+# OplusKernelEnvConfig/native-features me ye symbol 0), stub/compat
+# me bhi 0. Kprofiles defconfig hunk drop (crDroid context absent,
+# fragment =y pehle se hai).
+apply_patch_g1() {
+  local p="$1"
+  [ -f "$p" ] || die "L-G1 patch missing: $p"
+  patch -p1 --dry-run < "$p" >/dev/null 2>&1 || die "L-G1 patch dry-run fail: $p"
+  patch -p1 < "$p" >/dev/null || die "L-G1 patch apply fail: $p"
+  say "L-G1 applied: $(basename "$p")"
+}
+apply_patch_g1 "$REPO_DIR/patches/01-kcal-drm-msm.patch"
+# kcal_dimmer extension (build-oxygenos.sh apply_kcal_dimmer port):
+# dimmer percent default 100 = no-op, kcal_dimmer sysfs node 10-100.
+python3 - <<'PYEOF'
+f = "drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.h"
+s = open(f).read()
+old = "#define SDE_HW_KCAL_INIT_ADJ\t\t(255)\n"
+assert s.count(old) == 1 and "SDE_HW_KCAL_INIT_DIMMER" not in s
+s = s.replace(old, old + "\n/* kcal_dimmer extension: percent, 100 = off (no effect) */\n#define SDE_HW_KCAL_INIT_DIMMER\t\t(100)\n", 1)
+old = "\tu32 min_value;\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "\tu32 dimmer;\n", 1)
+open(f, 'w').write(s)
+f = "drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.c"
+s = open(f).read()
+assert "dimmer" not in s
+old = "\t.min_value\t\t= SDE_HW_KCAL_MIN_VALUE,\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "\t.dimmer\t\t\t= SDE_HW_KCAL_INIT_DIMMER,\n", 1)
+old = "\tdata[idx] *= palette[plane];\n\tdata[idx] /= 256;\n"
+assert s.count(old) == 1
+new = old + ("\n\t/*\n"
+             "\t * kcal_dimmer extension (default 100 = no-op): scales the\n"
+             "\t * diagonal coefficient by the dimmer percent. This only runs\n"
+             "\t * on the live reg-DMA PCC path; during FOD (fingerprint) the\n"
+             "\t * PCC payload is bypassed (NULL), so FOD brightness - which\n"
+             "\t * comes from DCS brightness/HBM - is never reduced by it.\n"
+             "\t */\n"
+             "\tif (kcal_lut_data.dimmer != 100) {\n"
+             "\t\tdata[idx] *= kcal_lut_data.dimmer;\n"
+             "\t\tdata[idx] /= 100;\n"
+             "\t}\n")
+s = s.replace(old, new, 1)
+old = "define_one_kcal_node(kcal_cont, hsic.contrast, 128, 383);\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "define_one_kcal_node(kcal_dimmer, dimmer, 10, 100);\n", 1)
+old = "\tret |= device_create_file(&pdev->dev, &dev_attr_kcal_cont);\n"
+assert s.count(old) == 1
+s = s.replace(old, old + "\tret |= device_create_file(&pdev->dev, &dev_attr_kcal_dimmer);\n", 1)
+old = "\tdevice_remove_file(&pdev->dev, &dev_attr_kcal_cont);\n"
+assert s.count(old) == 1
+s = s.replace(old, "\tdevice_remove_file(&pdev->dev, &dev_attr_kcal_dimmer);\n" + old, 1)
+open(f, 'w').write(s)
+print("[baseline] kcal_dimmer extension applied")
+PYEOF
+apply_patch_g1 "$REPO_DIR/patches/11-klapse.patch"
+python3 - <<'PYEOF'
+f = "drivers/video/klapse/Kconfig"
+s = open(f).read()
+old = "config KLAPSE\n    bool CONFIG_KLAPSE\n    default n\n"
+assert s.count(old) == 1, "klapse Kconfig anchor count != 1"
+s = s.replace(old, "config KLAPSE\n    bool CONFIG_KLAPSE\n    depends on DRM_MSM_KCAL_CTRL\n    default n\n", 1)
+open(f, 'w').write(s)
+print("[baseline] klapse depends on DRM_MSM_KCAL_CTRL joda")
+PYEOF
+python3 - "$REPO_DIR/patches/02-kprofiles.patch" "$WORK/kprofiles-nodefconfig.patch" <<'PYEOF'
+import sys
+s = open(sys.argv[1]).read()
+marker = "--- a/arch/arm64/configs/vendor/sm8150-perf_defconfig"
+assert s.count(marker) == 1, "kprofiles defconfig hunk marker count != 1"
+open(sys.argv[2], 'w').write(s[:s.index(marker)])
+print("[baseline] kprofiles defconfig hunk drop (fragment =y hai)")
+PYEOF
+apply_patch_g1 "$WORK/kprofiles-nodefconfig.patch"
+# Wake gestures: assets copy + Kconfig/Makefile wiring + adaptation patch
+# (build-oxygenos.sh apply_sweep2wake port, fail-hard asserts ke saath).
+cp "$REPO_DIR/assets/wake_gestures.c" drivers/input/touchscreen/wake_gestures.c || die "wake_gestures.c copy failed"
+cp "$REPO_DIR/assets/wake_gestures.h" include/linux/wake_gestures.h || die "wake_gestures.h copy failed"
+test "$(grep -c '^config WAKE_GESTURES' drivers/input/touchscreen/Kconfig)" = "0" || die "WAKE_GESTURES Kconfig pehle se hai (takraav)"
+cat >> drivers/input/touchscreen/Kconfig <<'EOF'
+
+config WAKE_GESTURES
+	bool "Wake Gestures (Sweep2Wake/Sweep2Sleep, flar2)"
+	depends on INPUT
+	default n
+	help
+	  BilluHunter Build 10 (patch 13): ElementalX (flar2) wake
+	  gestures driver - sweep2wake / sweep2sleep / doubletap2wake
+	  detection via an input handler on the touchscreen device.
+	  All gesture switches default to 0 (off) in the source; they
+	  only work once the user enables them via /sys/android_touch.
+EOF
+test "$(grep -c 'wake_gestures\.o' drivers/input/touchscreen/Makefile)" = "0" || die "wake_gestures Makefile line pehle se hai (takraav)"
+printf 'obj-$(CONFIG_WAKE_GESTURES)\t\t+= wake_gestures.o\n' >> drivers/input/touchscreen/Makefile
+apply_patch_g1 "$REPO_DIR/patches/13-sweep2wake-wake-gestures.patch"
+grep -q "SDE_HW_KCAL_INIT_DIMMER" drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.h || die "kcal_dimmer header missing"
+grep -q "depends on DRM_MSM_KCAL_CTRL" drivers/video/klapse/Kconfig || die "klapse depends missing"
+grep -q "^config KPROFILES" drivers/misc/Kconfig || die "KPROFILES Kconfig missing"
+grep -q "^config WAKE_GESTURES" drivers/input/touchscreen/Kconfig || die "WAKE_GESTURES Kconfig missing"
+say "L-G1 Display done (kcal+dimmer, klapse, kprofiles, wake gestures)"
+
 make O="$WORK/out-obj" vendor/sm8150-perf_defconfig || die "defconfig failed"
 
 # NetHunter config layer (both-Muse final approval 2026-12-25): pinned
@@ -1319,7 +1428,7 @@ req=parse(os.environ['NH_FRAGMENT']); fin=parse(os.environ['NH_CONFIG'])
 exact=[k for k,v in req.items() if fin.get(k)==v]
 changed=[k for k in req if k in fin and fin[k]!=req[k]]
 dropped=[k for k in req if k not in fin]
-deferred="AUTO_KPROFILES_MSM_DRM BOEFFLA_WL_BLOCKER CPU_IDLE_GOV_TEO DEFAULT_BBR2 DRM_MSM_KCAL_CTRL KLAPSE KPROFILES KSU_SUSFS_PRIORITY_UID_FILTER TCP_CONG_BBR2 WAKE_GESTURES IR_IMON_DECODER USB_LED USB_SERIAL_CH343 USB_SERIAL_XR CAN_UCAN".split()
+deferred="BOEFFLA_WL_BLOCKER CPU_IDLE_GOV_TEO DEFAULT_BBR2 KSU_SUSFS_PRIORITY_UID_FILTER TCP_CONG_BBR2 IR_IMON_DECODER USB_LED USB_SERIAL_CH343 USB_SERIAL_XR CAN_UCAN".split()
 downgrade="RC_CORE RC_MAP USB_EHCI_HCD USB_EHCI_PCI VIDEO_IR_I2C HID_QVR".split()
 with open(os.environ['NH_AUDIT'],'w') as f:
     f.write(f"requested fragment symbols: {len(req)}\n")
@@ -1488,9 +1597,14 @@ for cfg in CONFIG_OPLUS_FEATURE_ACM=y CONFIG_OPLUS_FEATURE_ACM_LOGGING=y CONFIG_
   say "Vendor layer-1 config OK: $cfg"
 done
 grep -q "^requested fragment symbols: 810$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit requested != 810"
-grep -q "^final .config exact-match: 789$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 789"
+# L-G1 gain lock: display 5 symbol exact (audit 789->794, dropped 18->13).
+grep -q "^final .config exact-match: 794$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit exact != 794"
 grep -q "^changed: 3$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit changed != 3"
-grep -q "^dropped/absent: 18$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 18"
+grep -q "^dropped/absent: 13$" "$WORK/out/nethunter-config-audit.txt" || die "NetHunter audit dropped != 13"
+for cfg in CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KLAPSE CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_WAKE_GESTURES; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg not =y in final .config (L-G1)"
+done
+grep -Eq "^CONFIG_AUTO_KPROFILES_FB=[ym]" "$WORK/out-obj/.config" && die "CONFIG_AUTO_KPROFILES_FB unexpectedly on (MSM_DRM wala hai)"
 say "CONFIG_KSU=y + CONFIG_EXT4_FS=y verified, building"
 set +e
 echo '[baseline] scoped fixes block running'
