@@ -40,14 +40,18 @@ KSRC="$WORK/kernel-source"
 TOKEN="${GH_TOKEN:-}"
 CLANG_DIR="$WORK/clang-r377782c"
 GCC_DIR="$WORK/aarch64-linux-android-4.9"
-if [ ! -x "$CLANG_DIR/bin/clang" ]; then
-  say "fetching clang r377782c"
+if [ -x "$CLANG_DIR/bin/clang" ]; then
+  say "fetch clang CACHE HIT (download skip)"
+else
+  say "fetch clang CACHE MISS, fetching clang r377782c"
   mkdir -p "$CLANG_DIR"
   curl -fL --retry 3 -o "$WORK/clang.tar.gz" "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r377782c.tar.gz" || die "clang download failed"
   tar -xzf "$WORK/clang.tar.gz" -C "$CLANG_DIR" || die "clang extract failed"
 fi
-if [ ! -x "$GCC_DIR/bin/aarch64-linux-android-ld" ]; then
-  say "fetching gcc 4.9 / binutils 2.27 prebuilt"
+if [ -x "$GCC_DIR/bin/aarch64-linux-android-ld" ]; then
+  say "fetch gcc49 CACHE HIT (download skip)"
+else
+  say "fetch gcc49 CACHE MISS, fetching gcc 4.9 / binutils 2.27 prebuilt"
   mkdir -p "$GCC_DIR"
   curl -fL --retry 3 -o "$WORK/gcc49.tar.gz" "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/heads/android11-d1-release.tar.gz" || die "gcc download failed"
   tar -xzf "$WORK/gcc49.tar.gz" -C "$GCC_DIR" || die "gcc extract failed"
@@ -108,19 +112,30 @@ cp out/.config "$WORK/out/stock-first.config"
 say "config ready: f22-stock.config seed, HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
+# ccache: unchanged file dobara compile nahi (Sir ka time-bachao
+# jugaad, main script wala hi tareeka). Stats zero karke shuru karo
+# taaki ant me HIT/MISS ginti proof ke saath dikhe.
+export CCACHE_DIR="${CCACHE_DIR:-$WORK/ccache}"; mkdir -p "$CCACHE_DIR"
+if command -v ccache >/dev/null 2>&1; then
+  CC_USE="ccache $CLANG_DIR/bin/clang"; ccache -M 6G || true; ccache -z || true
+  say "ccache ON, dir $CCACHE_DIR"
+else
+  CC_USE="$CLANG_DIR/bin/clang"; say "ccache OFF (binary nahi mila)"
+fi
 set +e
 make -k -j"$(nproc)" O=out \
-  CC="$CLANG_DIR/bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- \
+  CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- \
   CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" \
   CROSS_COMPILE_ARM32="$GCC_DIR/bin/arm-linux-androideabi-"
 set -e
 if [ ! -f out/arch/arm64/boot/Image ]; then
   say "Image missing after first make, retrying without CROSS_COMPILE_ARM32 (proven fallback)"
   make -k -j"$(nproc)" O=out \
-    CC="$CLANG_DIR/bin/clang" CLANG_TRIPLE=aarch64-linux-gnu- \
+    CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- \
     CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" || die "make failed"
 fi
 [ -f out/arch/arm64/boot/Image ] || die "Image missing"
+if command -v ccache >/dev/null 2>&1; then say "ccache stats (is build ke HIT/MISS proof):"; ccache -s || true; fi
 cat out/include/config/kernel.release
 grep -qx '4.14.180-perf+' out/include/config/kernel.release || die "utsrelease is not 4.14.180-perf+"
 cp out/arch/arm64/boot/Image "$WORK/out/Image"
@@ -134,6 +149,11 @@ else
 fi
 
 # ---- Pack boot image from F.22 stock base (this repo draft release) ----
+BOOT_SHA="86bc59cd3fa159378b2fbd042bdabaaef61cb476a8df5f48d61f1d592753d219"
+if [ -f "$WORK/boot-f22.img.xz" ] && echo "$BOOT_SHA  $WORK/boot-f22.img.xz" | sha256sum -c - >/dev/null 2>&1; then
+  say "fetch boot-base CACHE HIT (download skip, SHA256 verified)"
+else
+  say "fetch boot-base CACHE MISS, downloading"
 [ -n "$TOKEN" ] || die "no GH_TOKEN for boot base bundle"
 BOOT_ASSET=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases?per_page=100" \
@@ -148,8 +168,9 @@ raise SystemExit(1)') || die "boot base asset not found"
 curl -fL --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" \
   -o "$WORK/boot-f22.img.xz" "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases/assets/$BOOT_ASSET" \
   || die "boot base download failed"
-echo "86bc59cd3fa159378b2fbd042bdabaaef61cb476a8df5f48d61f1d592753d219  $WORK/boot-f22.img.xz" | sha256sum -c - \
+echo "$BOOT_SHA  $WORK/boot-f22.img.xz" | sha256sum -c - \
   || die "boot base SHA256 mismatch"
+fi
 xz -dc "$WORK/boot-f22.img.xz" > "$WORK/boot-f22.img" || die "boot base decompress failed"
 python3 - "$WORK/boot-f22.img" "$WORK/out/Image" "$WORK/out/stock-boot.img" <<'PYEOF' || die "boot image build failed"
 import hashlib, struct, sys

@@ -24,21 +24,88 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev make libc6-dev \
             libncurses-dev cpio python3 python-is-python3 curl xz-utils \
-            git zip
+            git zip ccache
           df -h /
       # Toolchain cache reuse: clang r377782c + gcc 4.9 pinned hain,
       # dobara download nahi. Script version gate se verify karta hai.
+      # Compiler cache: unchanged file dobara compile nahi. Key har
+      # run nayi (save ke liye), restore pichhle stock-first cache se,
+      # pehli baar main wale cache se garam shuruaat (ccache content
+      # hash par chalta hai, galat object lag hi nahi sakta).
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/ccache
+          key: stock-first-ccache-${{ github.run_id }}
+          restore-keys: |
+            stock-first-ccache-
+            true-baseline-ccache-
       - name: Restore toolchain cache
+        id: toolchain-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/nethunter-oxygenos-true-baseline/clang-r377782c
             ~/nethunter-oxygenos-true-baseline/aarch64-linux-android-4.9
           key: heavy-v2-clangr377782c-gcc49-ksuncce8928-v99343958
+      # Stock tree pinned hai, dobara clone nahi. Key me poora pin hai,
+      # pin badla to naya cache, purana galat tree lag hi nahi sakta.
+      # Script restored tree ka HEAD pin + clean haalat verify karke
+      # hi CACHE HIT bolta hai.
+      - name: Restore stock tree cache
+        id: stock-tree-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/kernel-source
+          key: stock-tree-b9c6018f65b3e89374ad2d9e3027824cd69140da
+      # Boot base asset pinned SHA256 se verify hota hai script me,
+      # key me wahi SHA ka hissa hai.
+      - name: Restore boot base cache
+        id: boot-base-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/boot-f22.img.xz
+          key: boot-base-f22-86bc59cd3fa15937
       - name: Build stock-first (plain stock tree, nothing on top)
         env:
           GH_TOKEN: ${{ github.token }}
+          CCACHE_DIR: /home/runner/nethunter-oxygenos-true-baseline/ccache
         run: bash build-stock-first.sh
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/ccache
+          key: stock-first-ccache-${{ github.run_id }}
+      - name: Save toolchain cache
+        if: always() && steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/nethunter-oxygenos-true-baseline/clang-r377782c
+            ~/nethunter-oxygenos-true-baseline/aarch64-linux-android-4.9
+          key: heavy-v2-clangr377782c-gcc49-ksuncce8928-v99343958
+      # Tree cache saaf haalat me save ho: build output aur
+      # .scmversion hata do, warna script CACHE HIT nahi manega.
+      - name: Prepare stock tree cache
+        if: always() && steps.stock-tree-cache.outputs.cache-hit != 'true'
+        run: |
+          KSRC=~/nethunter-oxygenos-true-baseline/kernel-source
+          rm -rf "$KSRC/out" "$KSRC/.scmversion"
+          git -C "$KSRC" status --porcelain
+          git -C "$KSRC" rev-parse HEAD
+      - name: Save stock tree cache
+        if: always() && steps.stock-tree-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/kernel-source
+          key: stock-tree-b9c6018f65b3e89374ad2d9e3027824cd69140da
+      - name: Save boot base cache
+        if: always() && steps.boot-base-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nethunter-oxygenos-true-baseline/boot-f22.img.xz
+          key: boot-base-f22-86bc59cd3fa15937
       - name: Upload
         if: always()
         uses: actions/upload-artifact@v4
