@@ -1,0 +1,48 @@
+name: OxygenOS stock-first
+run-name: Stock-first ${{ github.sha }}
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: oxygenos-stock-first
+  cancel-in-progress: false
+jobs:
+  stock-first:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # Sir order 2026-12-29: preflight seconds me error pakde,
+      # download/compile se pehle fail ho.
+      - name: Preflight (seconds)
+        env:
+          PREFLIGHT_ONLY: "1"
+        run: bash build-stock-first.sh
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make libc6-dev \
+            libncurses-dev cpio python3 python-is-python3 curl xz-utils \
+            git zip
+          df -h /
+      # Toolchain cache reuse: clang r377782c + gcc 4.9 pinned hain,
+      # dobara download nahi. Script version gate se verify karta hai.
+      - name: Restore toolchain cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/nethunter-oxygenos-true-baseline/clang-r377782c
+            ~/nethunter-oxygenos-true-baseline/aarch64-linux-android-4.9
+          key: heavy-v2-clangr377782c-gcc49-ksuncce8928-v99343958
+      - name: Build stock-first (plain stock tree, nothing on top)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash build-stock-first.sh
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-first-hotdog
+          path: ~/nethunter-oxygenos-true-baseline/out/
+          if-no-files-found: warn
