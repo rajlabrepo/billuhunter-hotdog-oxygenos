@@ -2227,7 +2227,7 @@ FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
 while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" "$WORK/out-obj/.config" || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
 say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"; [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
 echo '[baseline] scoped fixes block running'
-# agreed fixes: scoped defines + ion vars + no-rule obj
+# agreed fixes: scoped defines + link stubs missing from stock tree
 python3 - <<'PYEOF'
 import os
 def prepend(path,line):
@@ -2235,14 +2235,26 @@ def prepend(path,line):
     except OSError: return
     if line not in txt: open(path,'w').write(line+'\n'+txt)
 prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
-prepend('drivers/staging/android/ion/ion.c','#include <linux/atomic.h>\nstatic int ion_cnt_enable; static atomic_long_t ion_total_size;')
+# Stock tree ion.c already carries the atomic include plus
+# extern bool ion_cnt_enable / extern atomic_long_t ion_total_size
+# (definitions live in the healthinfo layer, HEALTHINFO=y).
+# The old donor prepend of static int definitions redeclared
+# ion_cnt_enable with a conflicting type, so it is gone.
 # Batch1: rf_cable Makefile line kept, real vendor code in Batch1 block
 
 try:
+    # Stock tree oplus_link_stubs.c already defines oplus_mount_block,
+    # oplus_exec_block, is_unlocked, oplus_root_check_succ and
+    # oplus_root_reboot (rootguard documented OFF surface) and already
+    # includes linux/fs.h + linux/pm.h. Re-adding them was a duplicate
+    # definition error. Only append the two stubs the tree lacks,
+    # each guarded so the block stays idempotent.
     t=open('kernel/oplus_link_stubs.c').read()
-    t='#include <linux/fs.h>\n#include <linux/pm.h>\n'+t+'void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){} int oplus_mount_block(const char *a,unsigned long b){return 0;} int oplus_exec_block(void *a){return 0;}\n'
+    if 'mm_fb_kevent' not in t:
+        t+='void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){}\n'
+    if 'is_heavy_load_task' not in t:
+        t+='struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
-    t2=open('kernel/oplus_link_stubs.c').read(); open('kernel/oplus_link_stubs.c','w').write(t2+'struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;} /* Oplus rootguard documented OFF: no ROOT_CHECK config/caller; setter known verifiedbootstate ORANGE=unlocked, ON is separate decision (KernelSU su kill risk). */ bool is_unlocked(void){return false;} void oplus_root_check_succ(unsigned long long a,unsigned long long b,unsigned long long c,unsigned int d){} void oplus_root_reboot(void){}\n')
 except OSError: pass
 PYEOF
 # BISECT variant 2: KSU/SuSFS OFF. Donor hook call sites are
