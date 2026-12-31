@@ -2247,13 +2247,14 @@ try:
     # oplus_exec_block, is_unlocked, oplus_root_check_succ and
     # oplus_root_reboot (rootguard documented OFF surface) and already
     # includes linux/fs.h + linux/pm.h. Re-adding them was a duplicate
-    # definition error. Only append the two stubs the tree lacks,
-    # each guarded so the block stays idempotent.
+    # definition error. is_heavy_load_task is also already defined
+    # in the tree (kernel/special_opt/special_opt.c), so appending a
+    # stub for it was a multiple-definition link error. Only append
+    # the one stub the tree lacks, guarded so the block stays
+    # idempotent.
     t=open('kernel/oplus_link_stubs.c').read()
     if 'mm_fb_kevent' not in t:
         t+='void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){}\n'
-    if 'is_heavy_load_task' not in t:
-        t+='struct task_struct; struct rq; struct ctl_table; bool is_heavy_load_task(void *a){return false;}\n'
     open('kernel/oplus_link_stubs.c','w').write(t)
 except OSError: pass
 PYEOF
