@@ -46,10 +46,9 @@ jobs:
           path: |
             ~/nethunter-oxygenos-true-baseline/clang-r377782c
             ~/nethunter-oxygenos-true-baseline/aarch64-linux-android-4.9
-            ~/nethunter-oxygenos-true-baseline/kernel-source-180d7876.tar.xz
-            ~/nethunter-oxygenos-true-baseline/donor-xtended
+            ~/nethunter-oxygenos-true-baseline/ksun17-tree
             ~/nethunter-oxygenos-true-baseline/donor-vendor
-          key: heavy-v1-clangr377782c-gcc49-src180d7876-xtf9f6ac30-v99343958
+          key: heavy-v2-clangr377782c-gcc49-ksuncce8928-v99343958
       - name: Build NetHunter baseline-method
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,10 +67,9 @@ jobs:
           path: |
             ~/nethunter-oxygenos-true-baseline/clang-r377782c
             ~/nethunter-oxygenos-true-baseline/aarch64-linux-android-4.9
-            ~/nethunter-oxygenos-true-baseline/kernel-source-180d7876.tar.xz
-            ~/nethunter-oxygenos-true-baseline/donor-xtended
+            ~/nethunter-oxygenos-true-baseline/ksun17-tree
             ~/nethunter-oxygenos-true-baseline/donor-vendor
-          key: heavy-v1-clangr377782c-gcc49-src180d7876-xtf9f6ac30-v99343958
+          key: heavy-v2-clangr377782c-gcc49-ksuncce8928-v99343958
       - name: Upload
         if: always()
         uses: actions/upload-artifact@v4

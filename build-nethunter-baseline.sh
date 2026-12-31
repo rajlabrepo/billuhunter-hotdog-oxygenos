@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# True stock baseline: F.22 ikconfig exact, clang r365631c (10.0.7),
-# binutils 2.27 (gcc 4.9 prebuilt), vendor layers, NO KSU/NetHunter/tweak.
+# NetHunter source-swap layer: stock tree rajlabrepo/android_kernel_oneplus_sm8150
+# pinned b9c6018 (read-only base, boot + stock features PASS), F.22 ikconfig exact,
+# clang r377782c, binutils 2.27 (gcc 4.9 prebuilt). KSU/SuSFS OFF (bisect).
 set -uo pipefail
 WORK="${WORK:-$HOME/nethunter-oxygenos-true-baseline}"
 REPO_DIR="$(pwd)"
@@ -13,7 +14,7 @@ die() { echo "[true-baseline] ERROR: $*" >&2; exit 1; }
 # compile se pehle. Workflow checkout ke turant baad chalata hai.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   bash -n "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: script syntax"
-  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_JANK_INFO CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_WIREGUARD; do
+  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16 CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_WIREGUARD; do
     if grep -q "^$cfg=y" "$REPO_DIR/nethunter-full.config"; then die "preflight: $cfg fragment me on hai (bisect/healthinfo off hona chahiye)"; fi
   done
   grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' "$REPO_DIR/nethunter-full.config" || die "preflight: PELT32 missing"
@@ -32,7 +33,10 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "L-AUDIO stock built-in" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: L-AUDIO marker missing"
   grep -q "VENDOR_OVERLAY=" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: vendor overlay marker missing"
   grep -q "vendor-modules.log" "$REPO_DIR/pack-skeleton/post-fs-data.sh" || die "preflight: vendor post-fs-data missing"
-  say "preflight PASS (syntax, fragment, banner, patches, repo files, stock-first markers)"
+  grep -q 'STOCK_PIN="b9c6018f65b3e89374ad2d9e3027824cd69140da"' "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: stock pin missing"
+  grep -q "android_kernel_oneplus_sm8150" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: stock repo missing"
+  grep -q "MODULE_SIG_FORCE is not set" "$REPO_DIR/build-nethunter-baseline.sh" || die "preflight: MODULE_SIG_FORCE off missing"
+  say "preflight PASS (syntax, fragment, banner, patches, repo files, stock pin)"
   exit 0
 fi
 # Donor fetch with retry: run 52379294329 hung ~62 min in a bare
@@ -63,13 +67,14 @@ fetch_pinned() { # url pin dest label
   done
   die "$label clone failed after 3 tries"
 }
-PIN="180d787684d5965be5145bcfbf666ed427b4ea18"
+STOCK_PIN="b9c6018f65b3e89374ad2d9e3027824cd69140da"
+STOCK_REPO="https://github.com/rajlabrepo/android_kernel_oneplus_sm8150.git"
 KSRC="$WORK/kernel-source"
 TOKEN="${GH_TOKEN:-}"
 CLANG_DIR="$WORK/clang-r377782c"
 GCC_DIR="$WORK/aarch64-linux-android-4.9"
 if [ ! -x "$CLANG_DIR/bin/clang" ]; then
-  say "fetching clang r365631c"
+  say "fetching clang r377782c"
   mkdir -p "$CLANG_DIR"
   curl -fL --retry 3 -o "$WORK/clang.tar.gz" "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/6e2d1942d9c5b3af3ac1a9aa1ff3d3ff54b76799/clang-r377782c.tar.gz" || die "clang download failed"
   tar -xzf "$WORK/clang.tar.gz" -C "$CLANG_DIR" || die "clang extract failed"
@@ -86,68 +91,18 @@ fi
 "$GCC_DIR/bin/aarch64-linux-android-ld" --version | head -1 | grep -q "2\.27" || die "binutils 2.27 gate failed"
 say "toolchain verified: clang 10.x r377782c (stock SDLLVM 10.0.7 not public), binutils 2.27"
 export ARCH=arm64 SUBARCH=arm64
-if [ ! -f "$KSRC/Makefile" ]; then
-  BUNDLE_OK=0
-  # Download cache: restored source tarball ho to release download skip
-  if [ -s "$WORK/kernel-source-180d7876.tar.xz" ]; then
-    say "source bundle CACHE HIT (download skip)"
-    sha256sum "$WORK/kernel-source-180d7876.tar.xz"
-    mkdir -p "$WORK/src-extract"
-    if tar -xJf "$WORK/kernel-source-180d7876.tar.xz" -C "$WORK/src-extract"; then
-      mv "$WORK/src-extract/ksrc" "$KSRC" && BUNDLE_OK=1
-    fi
-  fi
-  if [ "$BUNDLE_OK" != 1 ] && [ -n "$TOKEN" ]; then
-    ASSET_ID=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-      "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases?per_page=100" \
-      | python3 -c '
-import json,sys
-for rel in json.load(sys.stdin):
-    if rel.get("tag_name")=="kernel-source-180d7876":
-        for a in rel.get("assets",[]):
-            if a.get("name")=="kernel-source-180d7876.tar.xz":
-                print(a["id"]); raise SystemExit
-raise SystemExit(1)' 2>/dev/null) && {
-      say "downloading pristine source bundle from draft release"
-      if curl -fL --retry 3 -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" \
-          -o "$WORK/kernel-source-180d7876.tar.xz" \
-          "https://api.github.com/repos/rajlabrepo/billuhunter-hotdog-oxygenos/releases/assets/$ASSET_ID"; then
-        sha256sum "$WORK/kernel-source-180d7876.tar.xz"
-        mkdir -p "$WORK/src-extract"
-        tar -xJf "$WORK/kernel-source-180d7876.tar.xz" -C "$WORK/src-extract" && BUNDLE_OK=1
-        [ "$BUNDLE_OK" = 1 ] && mv "$WORK/src-extract/ksrc" "$KSRC"
-      fi
-    }
-  fi
-  if [ "$BUNDLE_OK" != 1 ]; then
-    say "source bundle not available - clone fallback at pin $PIN"
-    rm -rf "$KSRC"
-    git clone --depth=1 --single-branch --branch oneplus/sm8150_s_12.1_op7pro \
-      https://github.com/OnePlusOSS/android_kernel_oneplus_sm8150.git "$KSRC" || die "source clone failed"
-    cd "$KSRC"
-    git fetch --depth=1 origin "$PIN" || die "pin fetch failed"
-    git checkout "$PIN" || die "pin checkout failed"
-    # Save pristine bundle for next runs (heavy resource on GitHub)
-    if [ -n "$TOKEN" ] && command -v gh >/dev/null; then
-      say "creating pristine source bundle for draft release"
-      rm -rf "$KSRC/.git"
-      (cd "$WORK" && mv kernel-source ksrc && tar -cJf kernel-source-180d7876.tar.xz ksrc && mv ksrc kernel-source)
-      sha256sum "$WORK/kernel-source-180d7876.tar.xz" | tee "$WORK/out/source-bundle.sha256"
-      gh release view kernel-source-180d7876 --repo rajlabrepo/billuhunter-hotdog-oxygenos >/dev/null 2>&1 \
-        || gh release create kernel-source-180d7876 --repo rajlabrepo/billuhunter-hotdog-oxygenos \
-             --draft --title "Kernel source 180d7876 (pristine)" \
-             --notes "Pristine OnePlusOSS pin 180d787684d5965be5145bcfbf666ed427b4ea18" || true
-      gh release upload kernel-source-180d7876 "$WORK/kernel-source-180d7876.tar.xz" \
-        --repo rajlabrepo/billuhunter-hotdog-oxygenos --clobber || say "bundle upload failed (non-fatal)"
-    fi
-  fi
-fi
+# Stock source base: pinned shallow clone, read-only. No donor
+# reconstruction: vendor layers are baked into the stock tree.
+fetch_pinned "$STOCK_REPO" "$STOCK_PIN" "$KSRC" stock-tree
+[ "$(git -C "$KSRC" rev-parse HEAD)" = "$STOCK_PIN" ] || die "stock tree HEAD drift"
+touch "$KSRC/.scmversion"
+say "stock tree ready at $STOCK_PIN"
 [ -f "$KSRC/arch/arm64/configs/vendor/sm8150-perf_defconfig" ] || die "stock defconfig missing"
 say "source ready, stock defconfig present"
 
 # ---- NetHunter merge vars/helpers (Sir order 29 Dec 09:10 IST) ----
 SCRIPT_DIR="$REPO_DIR"; KOUT="$WORK/out-obj"; JOBS="$(nproc)"
-KSUN17="$WORK/ksun17-tree"; KERNEL_COMMIT="$PIN"
+KSUN17="$WORK/ksun17-tree"; KERNEL_COMMIT="$STOCK_PIN"
 KSUN_REPO="https://github.com/crdroidandroid/android_kernel_oneplus_sm8150"
 KSUN_COMMIT="cce8928f52163f1f187968b32f622047eb122c6a"
 KSUN_BRANCH="17.0"
@@ -491,15 +446,8 @@ PYEOF
 
 
 
-if [ ! -d "$KSRC/.git" ]; then
-  git init -q "$KSRC"
-  git -C "$KSRC" remote add origin https://github.com/OnePlusOSS/android_kernel_oneplus_sm8150.git
-  git -C "$KSRC" remote add crdroid "$KSUN_REPO"
-  git -C "$KSRC" fetch -q --depth=1 origin "$KERNEL_COMMIT" || die "kernel pin fetch for KSU port failed"
-  git -C "$KSRC" fetch -q --depth=1 crdroid "$KSUN_COMMIT" || die "donor pin fetch for KSU port failed"
-  git -C "$KSRC" branch -f ksun17 "$KSUN_COMMIT"
-  git -C "$KSRC" worktree add "$KSUN17" ksun17 || die "ksun17 worktree failed"
-fi
+# WireGuard + compat types donor (crDroid pin, read-only fetch).
+fetch_pinned "$KSUN_REPO" "$KSUN_COMMIT" "$KSUN17" ksun17
 # ------------------------------------------------- KernelSU-Next + SuSFS port
 # Proven method (Build 2 record): the KSU 3.4.2 + SuSFS v2.4.0 integration
 # was ported from crDroid's own 17.0 branch of the same repo - NOT from
@@ -720,7 +668,13 @@ fi
 say "BISECT3: KSU port stage SKIPPED (code-residue isolate)"
 
 
-# ---- pure stock build ----
+# ---- donor reconstruction layers: SKIPPED on stock tree ----
+# The stock tree already carries the vendor/soc/oplus, sched-assist,
+# MM FLC, touch/FP, storage, vendor L-R/L-V and Batch1 SIM/Theia code
+# baked in (tree-build PASS). Re-applying donor copies would regress
+# the proven base, so the whole reconstruction block is skipped.
+# L-AUDIO below stays: techpack/audio is not in the stock tree.
+if false; then
 cd "$KSRC"
 # ext4: source wires fs/oext4/Kconfig, real fs/ext4/Kconfig commented out,
 # Same 3-line fix as build-stock-baseline.sh (was inside KSU section,
@@ -1743,6 +1697,11 @@ echo "CONFIG_OPLUS_RF_CABLE_MONITOR=y" >> arch/arm64/configs/vendor/sm8150-perf_
 echo "CONFIG_OPLUS_FEATURE_THEIA=y" >> arch/arm64/configs/vendor/sm8150-perf_defconfig
 say "Batch1 SIM/RF + Theia real vendor code done"
 
+fi
+say "donor reconstruction SKIPPED (baked into stock tree)"
+cd "$KSRC"
+fetch_pinned https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8150 993439581252cf872cd3c184ed3eb9e0f286f4c3 "$WORK/donor-vendor" vendor
+test "$(git -C "$WORK/donor-vendor" rev-parse HEAD)" = "993439581252cf872cd3c184ed3eb9e0f286f4c3" || die "vendor pin drift"
 # ------------------------------------------------- L-AUDIO stock built-in
 # Sir order 30 Dec: boot-safe variant4 base + stock features. Audio 25
 # stock vendor modules rebuilt built-in (=y) from official donor pin
@@ -2136,6 +2095,9 @@ cp "$REPO_DIR/assets/f22-stock.config" "$WORK/out-obj/.config"
 # stock utsrelease is 4.14.180-perf+ while ikconfig LOCALVERSION=-perf
 # (the + came from scmversion in stock build); set -perf+ explicitly.
 sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' "$WORK/out-obj/.config"
+# Stock parity (safai/tree-build proven): MODULE_SIG_FORCE off so stock
+# vendor modules load; signing stays MODULE_SIG=y + SHA512.
+sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' "$WORK/out-obj/.config"
 # OPPO->OPLUS rename: stock CONFIG_OPPO_COMMON_SOFT=y, tree guard is
 # CONFIG_OPLUS_COMMON_SOFT (oplus_project.h stubs). Without it stub
 # definitions collide with oplus_project.o: 98 multiple definition
@@ -2154,7 +2116,7 @@ grep -q '^CONFIG_OPLUS_COMMON_SOFT=y' "$WORK/out-obj/.config" || echo 'CONFIG_OP
 # (bisect run 52578460435 FAIL, header stub adhoora hai). Genuine
 # HEALTHINFO layer alag kaam hai; bisect me naya variable nahi.
 # ARCH_FILE/FG_IO_OPT/NFC already =y.
-for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE; do
+for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_MOTOR_DETECT_QOS CONFIG_MOTOR_CLASS_INTERFACE CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
   sed -i "s/^# $cfg is not set$/$cfg=y/" "$WORK/out-obj/.config"
   grep -q "^$cfg=y" "$WORK/out-obj/.config" || echo "$cfg=y" >> "$WORK/out-obj/.config"
 done
@@ -2191,8 +2153,9 @@ for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI 
   echo "$cfg=y" >> "$WORK/out-obj/.config"
 done
 echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> "$WORK/out-obj/.config"
-echo "# CONFIG_OPLUS_HEALTHINFO is not set" >> "$WORK/out-obj/.config"
-echo "# CONFIG_OPLUS_JANK_INFO is not set" >> "$WORK/out-obj/.config"
+echo "CONFIG_OPLUS_HEALTHINFO=y" >> "$WORK/out-obj/.config"
+echo "CONFIG_OPLUS_MEM_MONITOR=y" >> "$WORK/out-obj/.config"
+echo "CONFIG_OPLUS_JANK_INFO=y" >> "$WORK/out-obj/.config"
 # BISECT variant 2: KSU/SuSFS OFF (donor Kconfig default y hai,
 # isliye explicit not-set; fragment me bhi not-set hai)
 echo "# CONFIG_KSU is not set" >> "$WORK/out-obj/.config"
@@ -2205,11 +2168,13 @@ grep -q '^CONFIG_OPLUS_DEVICE_IFNO=y' "$WORK/out-obj/.config" || die "OPLUS_DEVI
 grep -q '^CONFIG_OPLUS_MOTOR=y' "$WORK/out-obj/.config" || die "OPLUS_MOTOR dropped by olddefconfig"
 grep -q '^CONFIG_NFC_PN553_DEVICES=y' "$WORK/out-obj/.config" || die "NFC_PN553_DEVICES dropped by olddefconfig"
 grep -q '^CONFIG_NXP_P73_DEVICES=y' "$WORK/out-obj/.config" || die "NXP_P73_DEVICES dropped by olddefconfig"
-# HEALTHINFO/JANK bisect me OFF barkarar (run 52578460435 OHM FAIL);
-# on hua to build yahi ruk jaye, chupchaap compile fail na ho.
-if grep -q '^CONFIG_OPLUS_HEALTHINFO=y' "$WORK/out-obj/.config"; then die "OPLUS_HEALTHINFO unexpectedly on (bisect)"; fi
-if grep -q '^CONFIG_OPLUS_JANK_INFO=y' "$WORK/out-obj/.config"; then die "OPLUS_JANK_INFO unexpectedly on (bisect)"; fi
-say "HEALTHINFO/JANK OFF verified (bisect, genuine layer pending)"
+# HEALTHINFO/MEM_MONITOR/JANK stock features ON (stock tree carries
+# the real code and tree-build asserts =y; OFF would drop a stock feature).
+for cfg in CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
+  grep -q "^$cfg=y" "$WORK/out-obj/.config" || die "$cfg dropped by olddefconfig (stock feature)"
+done
+say "HEALTHINFO/MEM_MONITOR/JANK =y verified (stock parity)"
+if grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config"; then die "MODULE_SIG_FORCE came back ON"; fi
 # BISECT variant 2: KSU/SuSFS OFF barkarar; on hua to build yahi
 # ruk jaye (variant 1 fail ke baad culprit isolate, final nahi)
 for cfg in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
@@ -2340,6 +2305,9 @@ say "Route B: get_task_cred export OK"
 # ccache: compiler cache so unchanged files are not recompiled on the
 # next build (same pattern as build-oxygenos.sh / crDroid script).
 
+export TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
+export KCFLAGS="-Wno-unknown-warning-option -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-unused-but-set-variable -Wno-int-conversion -include $KSRC/include/linux/oplus_baseline_compat.h"
+touch "$KSRC/.scmversion" "$WORK/out-obj/.scmversion"
 export CCACHE_DIR="${CCACHE_DIR:-$WORK/ccache}"; mkdir -p "$CCACHE_DIR"
 if command -v ccache >/dev/null 2>&1; then CC_USE="ccache $CLANG_DIR/bin/clang"; ccache -M 6G||true; else CC_USE="$CLANG_DIR/bin/clang"; fi
 set +e
@@ -2364,6 +2332,7 @@ find "$WORK/out-obj" -name '*.ko' | wc -l > "$WORK/out/module-count.txt" || true
 cp "$WORK/out-obj/arch/arm64/boot/Image" "$WORK/out/Image"
 [ -s "$WORK/out-obj/Module.symvers" ] && cp "$WORK/out-obj/Module.symvers" "$WORK/out/Module.symvers" || true
 say "Image $(stat -c%s "$WORK/out/Image") bytes md5 $(md5sum "$WORK/out/Image"|cut -d' ' -f1) sha256 $(sha256sum "$WORK/out/Image"|cut -d' ' -f1)"
+grep -qx '4.14.180-perf+' "$WORK/out/utsrelease.txt" || die "utsrelease is not 4.14.180-perf+"
 say "utsrelease $(cat "$WORK/out/utsrelease.txt") modules $(cat "$WORK/out/module-count.txt")"
 if [ "${AUDIO_BUILTIN:-0}" = "1" ]; then
 for o in techpack/audio/soc/built-in.o techpack/audio/dsp/built-in.o techpack/audio/ipc/built-in.o techpack/audio/asoc/built-in.o techpack/audio/asoc/codecs/max989xx/built-in.o techpack/audio/asoc/codecs/tfa9894/built-in.o techpack/audio/oplus_extend/built-in.o; do
@@ -2379,7 +2348,8 @@ else
 fi
 
 # ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
-grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config" || die "MODULE_SIG_FORCE missing"
+if grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$WORK/out-obj/.config"; then die "MODULE_SIG_FORCE must stay off for stock vendor modules"; fi
+grep -q '^CONFIG_MODULE_SIG=y' "$WORK/out-obj/.config" || die "MODULE_SIG missing"
 grep -q '^CONFIG_MODVERSIONS=y' "$WORK/out-obj/.config" || die "MODVERSIONS missing"
 grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$WORK/out-obj/.config" || die "MODULE_SIG_SHA512 missing"
 [ -s "$WORK/out-obj/certs/signing_key.pem" ] || die "kernel signing key missing"
@@ -2921,6 +2891,8 @@ ramdisk = data[off:off + ramdisk_size]; off += pages(ramdisk_size) * page_size
 second = data[off:off + second_size]; off += pages(second_size) * page_size
 recovery_dtbo = data[recovery_dtbo_offset:recovery_dtbo_offset + recovery_dtbo_size] if recovery_dtbo_size else b''
 dtb = data[off:off + dtb_size]
+assert hashlib.md5(ramdisk).hexdigest() == "c632512f8a718edd52c8edaf9250ebf1", "stock ramdisk MD5 mismatch"
+assert hashlib.md5(dtb).hexdigest() == "9098b935b01b4746bc2b8c5923cadee1", "stock DTB MD5 mismatch"
 new_kernel = open(kern_path, 'rb').read()
 h = hashlib.sha1()
 for part in (new_kernel, ramdisk, second, recovery_dtbo, dtb):
