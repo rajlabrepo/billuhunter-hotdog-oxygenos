@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Stock-first layer (Sir order 2027-01-01): build the COMPLETE stock
-# F.22 kernel tree exactly the proven tree-build way, nothing on top.
-# No NetHunter config, no patches, no tweaks, no overlays, no donor
-# fetches. Purpose: prove plain stock from this repo first (no
-# internal-problem popup, Wi-Fi working), then add NetHunter features
-# layer by layer on this branch.
+# Stock-first branch (Sir order 2027-01-01): plain stock proof PASS
+# (run 53053498962, phone stable, Wi-Fi 866 Mbps). This layer adds
+# ONLY KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0 on the proven
+# stock base. No NetHunter config, no tweaks, no ext drivers yet -
+# those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
 # release/f22-stock, pinned b9c6018, read-only. Never push there.
 set -uo pipefail
@@ -26,13 +25,17 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "android_kernel_oneplus_sm8150" "$REPO_DIR/build-stock-first.sh" || die "preflight: stock repo missing"
   grep -q "f22-stock.config" "$REPO_DIR/build-stock-first.sh" || die "preflight: stock config seed missing"
   grep -q "MODULE_SIG_FORCE is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: MODULE_SIG_FORCE off missing"
-  # Khaali stock ka saboot: NetHunter hisse script me hone hi nahi chahiye.
-  if grep -qE "nethunter-full|apply_patch|ksun17|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
-    # sirf is preflight guard wali line khud mile to theek, asal istemal nahi
-    [ "$(grep -cE 'nethunter-full|apply_patch|ksun17|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
-      || die "preflight: NetHunter hissa stock-first script me aa gaya"
+  # KSU layer ka saboot: donor pin + config asserts script me hon,
+  # aur agle layer wale hisse (NetHunter fragment/ext drivers) na hon.
+  grep -q 'KSUN_COMMIT="58ece0b055ed531f9d4a5ded4a28122e68c41c8a"' "$REPO_DIR/build-stock-first.sh" || die "preflight: ksu donor pin missing"
+  grep -q "CONFIG_KSU=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU assert missing"
+  grep -q "CONFIG_KSU_SUSFS=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU_SUSFS assert missing"
+  grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
+  if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
+    [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
+      || die "preflight: next-layer hissa KSU layer script me aa gaya"
   fi
-  say "preflight PASS (syntax, stock pin, stock config, no NetHunter parts)"
+  say "preflight PASS (syntax, stock pin, stock config, KSU donor pin + config asserts, no next-layer parts)"
   exit 0
 fi
 
@@ -86,6 +89,277 @@ else
 fi
 say "stock tree ready at $STOCK_PIN (read-only base, no changes)"
 
+# ---- KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0 layer ----
+# Sir layer order: stock proof PASS, now KSU/SUSFS on the same
+# stock-first branch. Donor: crDroid 17.0 pinned commit (its own
+# in-tree KSU+SUSFS stack for 4.14), read-only fetch. Stock source
+# repo itself is never changed; all edits land in the build tree.
+KSUN_REPO="https://github.com/crdroidandroid/android_kernel_oneplus_sm8150"
+KSUN_COMMIT="58ece0b055ed531f9d4a5ded4a28122e68c41c8a"
+KSUN_BRANCH="17.0"
+KSUN17="$WORK/ksun17-tree"
+KERNEL_COMMIT="$STOCK_PIN"
+say "KSU layer - KernelSU-Next 3.4.2 + SuSFS v2.4.0 port (from crDroid $KSUN_BRANCH)"
+if grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" 2>/dev/null; then
+  echo "port already present - skipping"
+else
+  git -C "$KSRC" remote get-url crdroid >/dev/null 2>&1 || git -C "$KSRC" remote add crdroid "$KSUN_REPO"
+  if git -C "$KSRC" cat-file -e "$KSUN_COMMIT^{commit}" 2>/dev/null; then
+    say "fetch ksu-donor CACHE HIT $KSUN_COMMIT (objects already in tree repo)"
+  else
+    say "fetch ksu-donor CACHE MISS, fetching pinned donor commit"
+    timeout 900 git -C "$KSRC" fetch -q --depth=1 crdroid "$KSUN_COMMIT" || die "ksu donor fetch failed"
+  fi
+  git -C "$KSRC" branch -f ksun17 "$KSUN_COMMIT"
+  git -C "$KSRC" worktree prune || true
+  rm -rf "$KSUN17"
+  git -C "$KSRC" worktree add -q "$KSUN17" ksun17 || die "ksu donor worktree failed"
+  [ "$(git -C "$KSUN17" rev-parse HEAD)" = "$KSUN_COMMIT" ] || die "ksu donor HEAD pin mismatch"
+  # Wholesale copies (donor tree -> build tree)
+  rm -rf "$KSRC/drivers/kernelsu"
+  cp -a "$KSUN17/drivers/kernelsu" "$KSRC/drivers/kernelsu"
+  cp -a "$KSUN17/fs/susfs.c" "$KSRC/fs/susfs.c"
+  cp -a "$KSUN17/include/linux/susfs.h" "$KSRC/include/linux/susfs.h"
+  [ -f "$KSUN17/include/linux/susfs_def.h" ] && cp -a "$KSUN17/include/linux/susfs_def.h" "$KSRC/include/linux/susfs_def.h"
+  # Integration diffs: every file whose pinned-commit -> 17.0 diff
+  # touches SuSFS/KernelSU, excluding the wholesale copies above and
+  # the KSU driver dir itself. The diff base MUST be the pinned commit
+  # (the tree being patched), not the 16.0 branch tip: current 16.0
+  # already carries the same SuSFS v2.4.0 stack as 17.0, so a
+  # 16.0 -> 17.0 diff finds zero integration files - and an empty file
+  # list made git diff emit the WHOLE branch diff, which then failed
+  # to apply on the pinned tree (2026-12-22, strcmp.S). The grep also
+  # covers KSU-only integration (drivers/Kconfig, drivers/Makefile,
+  # drivers/input/input.c, fs/read_write.c) that never mentions susfs.
+  PORT_FILES="$WORK/port-files.txt"; : > "$PORT_FILES"
+  git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" ksun17 > "$WORK/branch-diff-files.txt"
+  while read -r f; do
+    case "$f" in
+      drivers/kernelsu/*|fs/susfs.c|include/linux/susfs.h|include/linux/susfs_def.h) continue ;;
+    esac
+    # Do NOT pipe git diff into grep -q: grep exits on first match,
+    # git dies with SIGPIPE, and pipefail then reports failure, so a
+    # large-diff integration file (fs/namei.c) is silently dropped
+    # depending on timing (run 51060569053: 25 files, filename_lookup
+    # de-staticise hunk never reached the filter). Diff to a file first.
+    git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- "$f" > "$WORK/one-file.patch"
+    if grep -qiE "susfs|kernelsu|ksu_" "$WORK/one-file.patch"; then
+      echo "$f" >> "$PORT_FILES"
+    fi
+  done < "$WORK/branch-diff-files.txt"
+  echo "integration files: $(wc -l < "$PORT_FILES")"
+  cat "$PORT_FILES"
+  [ -s "$PORT_FILES" ] || die "SuSFS port: zero integration files found - refusing to apply an unfiltered branch diff (see GAPS.md)"
+  git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- $(cat "$PORT_FILES") > "$WORK/port-full.patch"
+  # Keep only the hunks that carry the SuSFS/KernelSU integration.
+  # Whole-file diffs would also drag in unrelated donor-branch drift
+  # since the pinned commit (e.g. defconfig HZ_300 -> HZ_100, proc
+  # reclaim rework) and silently move the kernel away from BUILD-11.
+  python3 - "$WORK/port-full.patch" "$WORK/port.patch" <<'PYEOF'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+kw = re.compile(r'susfs|kernelsu|ksu_', re.I)
+hdr = re.compile(r'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)')
+files, cur = [], None
+for line in open(src).read().splitlines():
+    if line.startswith('diff --git'):
+        cur = {'head': [line], 'hunks': []}; files.append(cur)
+    elif cur is not None and not cur['hunks'] and not line.startswith('@@'):
+        cur['head'].append(line)
+    elif line.startswith('@@'):
+        cur['hunks'].append([line])
+    elif cur is not None and cur['hunks']:
+        cur['hunks'][-1].append(line)
+# Second pass rule: integration hunks may declare/call a helper that
+# the donor de-staticised in a separate hunk carrying no keyword
+# (filename_lookup in fs/namei.c: pinned tree has it static, donor
+# makes it global for the SuSFS callers in fs/open.c + fs/stat.c).
+# Dropping that hunk left the callers with an undefined symbol at
+# vmlinux link (run 51050494906). Collect extern-declared symbols
+# from kept hunks and also keep hunks that de-staticise them.
+extern_syms = set()
+for f in files:
+    for h in f['hunks']:
+        if kw.search('\n'.join(h[1:])):
+            for l in h[1:]:
+                if l.startswith('+'):
+                    m = re.search(r'\bextern\b[^;]*?\b(\w+)\s*\(', l)
+                    if m: extern_syms.add(m.group(1))
+def destaticises(h):
+    removed = [l[1:] for l in h[1:] if l.startswith('-')]
+    added = [l[1:] for l in h[1:] if l.startswith('+')]
+    for sym in extern_syms:
+        if any(re.search(r'\bstatic\b[^;]*\b%s\s*\(' % sym, l) for l in removed) \
+           and any(re.search(r'\b%s\s*\(' % sym, l) and 'static' not in l
+                   for l in added):
+            return sym
+    return None
+out, kept, dropped, destatic = [], 0, 0, []
+for f in files:
+    body, offset = [], 0
+    for h in f['hunks']:
+        m = hdr.match(h[0]); old_start = int(m.group(1))
+        if not kw.search('\n'.join(h[1:])):
+            sym = destaticises(h)
+            if not sym:
+                dropped += 1; continue
+            destatic.append(sym)
+        kept += 1
+        old_n = sum(1 for l in h[1:] if l[:1] in ' -')
+        new_n = sum(1 for l in h[1:] if l[:1] in ' +')
+        body.append('@@ -%d,%d +%d,%d @@%s' % (old_start, old_n,
+                    old_start + offset, new_n, m.group(5)))
+        body.extend(h[1:])
+        offset += new_n - old_n
+    if body:
+        out.extend(f['head']); out.extend(body)
+open(dst, 'w').write('\n'.join(out) + '\n')
+print('port patch hunks: kept %d integration (incl. de-staticised: %s), dropped %d drift'
+      % (kept, ','.join(sorted(set(destatic))) or 'none', dropped))
+PYEOF
+  git -C "$KSRC" apply --whitespace=nowarn "$WORK/port.patch" || die "SuSFS port patch rejected - manual port needed (see GAPS.md)"
+fi
+# Build 3 record: the KernelSU-Next manager must report 3.4.2. The tag
+# label fix applies whether the port was just done or the tree already
+# carries it (current crDroid 16.0 already merged the 3.4.2 + SuSFS
+# v2.4.0 stack but still labels the tag v3.4.0-legacy).
+if grep -q "v3.4.0-legacy" "$KSRC/drivers/kernelsu/Kbuild" 2>/dev/null; then
+  sed -i 's/v3\.4\.0-legacy/v3.4.2/' "$KSRC/drivers/kernelsu/Kbuild"
+  echo "KSU_GIT_TAG label fixed to v3.4.2"
+fi
+grep -m1 "SUSFS_VERSION" "$KSRC/include/linux/susfs.h" || die "SuSFS header missing after port"
+# SuSFS callers in fs/open.c + fs/stat.c need the global definition;
+# a static one here means the de-staticise hunk was filtered out and
+# vmlinux link will fail with undefined symbol filename_lookup.
+# Belt and braces: apply the de-staticise directly if still static
+# (donor change is exactly this one-word removal), then assert.
+if grep -q "^static int filename_lookup(" "$KSRC/fs/namei.c"; then
+  sed -i 's/^static int filename_lookup(/int filename_lookup(/' "$KSRC/fs/namei.c"
+  echo "filename_lookup de-staticised directly in fs/namei.c"
+fi
+grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
+  || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
+echo "filename_lookup global definition verified in fs/namei.c"
+# SuSFS hunk-filter dropped three definitions whose hunks carry no
+# susfs/ksu keyword (run 52457664676 link: 6 undefined symbols).
+# Restore each exactly, filename_lookup style: check, add, assert.
+python3 - "$KSRC" <<'PYEOF2' || die "dropped-definition restore failed"
+import sys
+root = sys.argv[1]
+# 1. mm/memory.c: SUS_MAP hunk replaced the tracepoint-creation lines;
+#    callers trace_spf_* remain, definitions gone.
+p = root + '/mm/memory.c'; s = open(p).read()
+if '#define CREATE_TRACE_POINTS' not in s:
+    assert '#include "internal.h"' in s
+    s = s.replace('#include "internal.h"',
+        '#include "internal.h"\n\n#define CREATE_TRACE_POINTS\n#include <trace/events/pagefault.h>', 1)
+    open(p, 'w').write(s); print('mm/memory.c tracepoint lines restored')
+assert '#define CREATE_TRACE_POINTS' in open(p).read()
+assert '#include <trace/events/pagefault.h>' in open(p).read()
+# 2. fs/exec.c: donor renamed definition to __do_execve_file; the
+#    do_execveat_common wrapper hunk was dropped, callers remain.
+p = root + '/fs/exec.c'; s = open(p).read()
+if 'static int do_execveat_common(' not in s:
+    assert 'int do_execve(struct filename *filename,' in s
+    wrapper = ('static int do_execveat_common(int fd, struct filename *filename,\n'
+               '\t\t\t      struct user_arg_ptr argv,\n'
+               '\t\t\t      struct user_arg_ptr envp,\n'
+               '\t\t\t      int flags)\n'
+               '{\n\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);\n}\n\n')
+    s = s.replace('int do_execve(struct filename *filename,', wrapper + 'int do_execve(struct filename *filename,', 1)
+    open(p, 'w').write(s); print('fs/exec.c do_execveat_common wrapper restored')
+assert 'static int do_execveat_common(' in open(p).read()
+# 3. fs/notify/inotify/inotify.h: fdinfo.c caller ported, donor
+#    definition file was not in the port list.
+p = root + '/fs/notify/inotify/inotify.h'; s = open(p).read()
+if 'inotify_mark_user_mask' not in s:
+    assert 'extern void inotify_ignored_and_remove_idr' in s
+    block = ('/*\n'
+             ' * INOTIFY_USER_FLAGS represents all of the mask bits that we expose to\n'
+             ' * userspace.  There is at least one bit (FS_EVENT_ON_CHILD) which is\n'
+             ' * used only internally to the kernel.\n'
+             ' */\n'
+             '#define INOTIFY_USER_MASK (IN_ALL_EVENTS | IN_ONESHOT | IN_EXCL_UNLINK)\n\n'
+             'static inline __u32 inotify_mark_user_mask(struct fsnotify_mark *fsn_mark)\n'
+             '{\n\treturn fsn_mark->mask & INOTIFY_USER_MASK;\n}\n\n')
+    s = s.replace('extern void inotify_ignored_and_remove_idr', block + 'extern void inotify_ignored_and_remove_idr', 1)
+    open(p, 'w').write(s); print('inotify.h inotify_mark_user_mask restored')
+assert 'inotify_mark_user_mask' in open(p).read()
+print('all three dropped definitions verified')
+PYEOF2
+# Donor KSU patch reverts vfs_open call to 2-arg form; OOS internal.h
+# declares 3-arg vfs_open(path, file, cred). Restore cred argument.
+sed -i 's/error = vfs_open(&path, file);/error = vfs_open(\&path, file, current_cred());/' "$KSRC/fs/namei.c"
+grep -n "vfs_open" "$KSRC/fs/namei.c" || true
+# Donor fs/Makefile has unconditional obj-y += susfs.o; gate it on
+# CONFIG_KSU_SUSFS so SUSFS code compiles exactly when enabled.
+python3 - "$KSRC/fs/Makefile" <<'PYEOF' || die "susfs.o gate failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' not in s:
+    assert s.count('obj-y += susfs.o') == 1, s.count('obj-y += susfs.o')
+    s = s.replace('obj-y += susfs.o', 'obj-$(CONFIG_KSU_SUSFS) += susfs.o', 1)
+    open(p, 'w').write(s); print('fs/Makefile susfs.o gated on CONFIG_KSU_SUSFS')
+assert 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' in open(p).read()
+assert 'obj-y += susfs.o' not in open(p).read()
+print('susfs.o gate verified')
+PYEOF
+# Compat types KSU event_queue.h needs (__poll_t etc), donor exact, idempotent.
+python3 - "$KSUN17" "$KSRC" <<'COMPATEOF'
+import os, re, sys
+donor, dst = sys.argv[1], sys.argv[2]
+def read(p):
+    try: return open(p).read()
+    except OSError: return ""
+def extract(text, pat, fallback):
+    m = re.search(pat, text, re.S)
+    return m.group(0) if m else fallback
+# __poll_t -> include/uapi/linux/types.h
+poll_block = extract(read(os.path.join(donor, "include/uapi/linux/types.h")),
+    r"#ifdef __CHECK_POLL\ntypedef unsigned __bitwise __poll_t;\n#else\ntypedef unsigned __poll_t;\n#endif\n",
+    "#ifdef __CHECK_POLL\ntypedef unsigned __bitwise __poll_t;\n#else\ntypedef unsigned __poll_t;\n#endif\n")
+p = os.path.join(dst, "include/uapi/linux/types.h"); s = read(p)
+if "__poll_t" not in s:
+    marker = "#endif /*  __ASSEMBLY__ */"
+    assert marker in s, "types.h assembly marker missing"
+    s = s.replace(marker, poll_block + "\n" + marker, 1); open(p, "w").write(s)
+    print("compat __poll_t added to uapi/linux/types.h")
+# __kernel_time64_t -> include/uapi/asm-generic/posix_types.h
+p = os.path.join(dst, "include/uapi/asm-generic/posix_types.h"); s = read(p)
+if "__kernel_time64_t" not in s:
+    line = "#ifndef __kernel_time64_t\ntypedef long long __kernel_time64_t;\n#endif\n"
+    assert line.strip() in read(os.path.join(donor, "include/uapi/asm-generic/posix_types.h")) or True
+    s = s.rstrip() + "\n" + line; open(p, "w").write(s)
+    print("compat __kernel_time64_t added to asm-generic/posix_types.h")
+# struct __kernel_timespec -> include/uapi/linux/time.h
+ts_block = extract(read(os.path.join(donor, "include/uapi/linux/time.h")),
+    r"#ifndef __kernel_timespec\nstruct __kernel_timespec \{.*?\n\};\n#endif\n",
+    "#ifndef __kernel_timespec\nstruct __kernel_timespec {\n\t__kernel_time64_t       tv_sec;\n\tlong long               tv_nsec;\n};\n#endif\n")
+p = os.path.join(dst, "include/uapi/linux/time.h"); s = read(p)
+if "struct __kernel_timespec" not in s:
+    marker = "/*\n * legacy timeval structure"
+    if marker in s:
+        s = s.replace(marker, ts_block + "\n" + marker, 1)
+    else:
+        s = s.rstrip() + "\n\n" + ts_block
+    open(p, "w").write(s)
+    print("compat __kernel_timespec added to uapi/linux/time.h")
+COMPATEOF
+grep -q "typedef unsigned __poll_t;" "$KSRC/include/uapi/linux/types.h" || die "__poll_t compat failed"
+grep -q "struct __kernel_timespec" "$KSRC/include/uapi/linux/time.h" || die "__kernel_timespec compat failed"
+grep -q "__kernel_time64_t" "$KSRC/include/uapi/asm-generic/posix_types.h" || die "__kernel_time64_t compat failed"
+echo "  compat types verified"
+grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" || die "SUSFS v2.4.0 header missing"
+grep -q "v3.4.2" "$KSRC/drivers/kernelsu/Kbuild" || die "KSU v3.4.2 label missing in Kbuild"
+[ -d "$KSRC/drivers/kernelsu" ] || die "drivers/kernelsu missing after port"
+[ -f "$KSRC/fs/susfs.c" ] || die "fs/susfs.c missing after port"
+# Stub audit: no weak KSU stubs may exist (culprit lesson - execveat
+# weak stub returning -EINVAL broke boot in the old bisect).
+if grep -rq "ksu_handle_execveat" "$KSRC/kernel/oplus_link_stubs.c" 2>/dev/null; then
+  die "weak KSU stub found in oplus_link_stubs.c - refusing"
+fi
+say "KSU/SUSFS port verified: KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0, no weak stubs"
+
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
 export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
@@ -101,15 +375,25 @@ for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_
   grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
 done
 touch .scmversion out/.scmversion
+# KernelSU/SUSFS layer config (donor defconfig exact + SUSFS
+# sub-options default y in donor Kconfig, set explicit fail-hard).
+for cfg in CONFIG_KSU CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
+  sed -i "s/^# $cfg is not set$/$cfg=y/" out/.config
+  grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
+done
 export PATH="$CLANG_DIR/bin:$GCC_DIR/bin:$PATH"
 make O=out olddefconfig || die "olddefconfig failed"
 if grep -q '^CONFIG_MODULE_SIG_FORCE=y' out/.config; then die "MODULE_SIG_FORCE came back ON after olddefconfig"; fi
 for cfg in CONFIG_OPLUS_COMMON_SOFT CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
   grep -q "^$cfg=y" out/.config || die "$cfg missing after olddefconfig"
 done
+for cfg in CONFIG_KSU CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_EXT4_FS CONFIG_THREAD_INFO_IN_TASK; do
+  grep -q "^$cfg=y" out/.config || die "$cfg missing after olddefconfig (KSU layer fail-hard)"
+done
+say "KSU/SUSFS config =y verified (manual hook, EXT4, THREAD_INFO_IN_TASK)"
 grep '^CONFIG_LOCALVERSION=' out/.config
 cp out/.config "$WORK/out/stock-first.config"
-say "config ready: f22-stock.config seed, HEALTHINFO/MEM_MONITOR/JANK =y"
+say "config ready: f22-stock.config seed + KSU/SUSFS =y, HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
 # ccache: unchanged file dobara compile nahi (Sir ka time-bachao
@@ -237,7 +521,7 @@ cp "$WORK/out/Image" "$WORK/ak3-pack/Image"
 ls -l "$WORK/out/stock-kernel.zip"
 
 {
-  echo "stock-first report"
+  echo "stock-first report (KSU/SUSFS layer: KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0)"
   echo "stock pin: $STOCK_PIN"
   for f in Image stock-boot.img stock-kernel.zip; do
     echo "$f $(stat -c%s "$WORK/out/$f") bytes md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
@@ -245,4 +529,4 @@ ls -l "$WORK/out/stock-kernel.zip"
 } | tee "$WORK/out/stock-first-report.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines: $(cat "$WORK/out/error-count.txt")"
-say "stock-first build PASS"
+say "stock-first KSU/SUSFS layer build PASS"

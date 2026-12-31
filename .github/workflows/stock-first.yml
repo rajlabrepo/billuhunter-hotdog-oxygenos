@@ -66,7 +66,7 @@ jobs:
         with:
           path: ~/nethunter-oxygenos-true-baseline/boot-f22.img.xz
           key: boot-base-f22-86bc59cd3fa15937
-      - name: Build stock-first (plain stock tree, nothing on top)
+      - name: Build stock-first (stock base + KernelSU/SUSFS layer)
         env:
           GH_TOKEN: ${{ github.token }}
           CCACHE_DIR: /home/runner/nethunter-oxygenos-true-baseline/ccache
@@ -91,7 +91,10 @@ jobs:
         if: always() && steps.stock-tree-cache.outputs.cache-hit != 'true'
         run: |
           KSRC=~/nethunter-oxygenos-true-baseline/kernel-source
-          rm -rf "$KSRC/out" "$KSRC/.scmversion"
+          rm -rf ~/nethunter-oxygenos-true-baseline/ksun17-tree
+          git -C "$KSRC" worktree prune || true
+          git -C "$KSRC" reset --hard b9c6018f65b3e89374ad2d9e3027824cd69140da
+          git -C "$KSRC" clean -fdx
           git -C "$KSRC" status --porcelain
           git -C "$KSRC" rev-parse HEAD
       - name: Save stock tree cache
