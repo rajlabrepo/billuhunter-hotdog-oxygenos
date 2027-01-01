@@ -2,13 +2,13 @@
 # Stock-first branch (Sir order 2027-01-01): plain stock proof PASS
 # (run 53053498962, phone stable, Wi-Fi 866 Mbps). This layer adds
 # KernelSU-Next v3.4.2-legacy on the proven stock base.
-# BISECT 2027-01-01: SUSFS-off KSU-only build (run 53108121265)
-# also early-boot failed, so culprit is KSU core/hooks OR the
-# integration hunks themselves. This build keeps the full
-# integration diff applied but CONFIG_KSU off (KSU_ON=0,
-# SUSFS_ON=0): boot PASS = culprit is KSU driver/init/hook
-# calls; boot FAIL = integration hunks break stock code.
-# Flip KSU_ON=1 SUSFS_ON=1 to restore the full KSU+SUSFS layer.
+# BISECT RESULT 2027-01-01: KSU-off integration-only build
+# (run 53110290444) also early-boot failed, so the integration
+# hunks themselves break stock code; KSU driver is not culprit.
+# Now full KSU+SUSFS layer (KSU_ON=1 SUSFS_ON=1) with the four
+# signature-hiding KCFLAGS suppressions removed and promoted to
+# errors, so signature mismatches fail at compile, not at boot.
+# The compile error list is the fix list.
 # stock base. No NetHunter config, no tweaks, no ext drivers yet -
 # those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
@@ -47,6 +47,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "CONFIG_KSU_SUSFS is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS off assert missing"
   grep -q "adb_root susfs_def include unconditional" "$REPO_DIR/build-stock-first.sh" || die "preflight: adb_root SUSFS-off helper fix missing"
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
+  if grep -qE "Wno-(implicit-function-declaration|incompatible-pointer-types|incompatible-function-pointer-types|int-conversion)" "$REPO_DIR/build-stock-first.sh"; then die "preflight: signature suppression wapas aa gaya"; fi
+  grep -q "Werror=implicit-function-declaration" "$REPO_DIR/build-stock-first.sh" || die "preflight: signature Werror missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
@@ -430,7 +432,7 @@ say "KSU/SUSFS port verified: KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0, no wea
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
 export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
-export KCFLAGS="-Wno-unknown-warning-option -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-unused-but-set-variable -Wno-int-conversion -include $KSRC/include/linux/oplus_baseline_compat.h"
+export KCFLAGS="-Wno-unknown-warning-option -Werror=implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Wno-unused-but-set-variable -Werror=int-conversion -include $KSRC/include/linux/oplus_baseline_compat.h"
 mkdir -p out
 cp f22-stock.config out/.config
 sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' out/.config
