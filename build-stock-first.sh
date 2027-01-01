@@ -29,8 +29,13 @@
 # (34,649 WARN lines, CPU spin). Option A: hook hataya gaya, entry.S
 # me stock syscall-table load wapas. Ab full layer: bisect switches
 # band, saare integration hunks ON, KSU/SUSFS ON.
-# stock base. No NetHunter config, no tweaks, no ext drivers yet -
-# those are the next layers in Sir's order.
+# stock base. KSU/SUSFS layer BOOT PASS (run 53159060253, Sir
+# hand-verified KernelSU Working). NETHUNTER_ON=1 (Sir order
+# 2027-01-01) adds the NetHunter features layer on top: config
+# fragment (175 =y + 633 =m), WireGuard, stage-4 module fixes,
+# L-AUDIO stock audio modules, ext/vendor drivers, firmware,
+# one module zip. Tweak batch (stage-3 patches, NEXT_BUDDY,
+# Sound Control, BT 6-patch) is NOT in this layer - last layer.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
 # release/f22-stock, pinned b9c6018, read-only. Never push there.
 set -uo pipefail
@@ -59,6 +64,115 @@ BISECT_EXCLUDE_FILES="fs/exec.c fs/namei.c fs/open.c fs/read_write.c fs/stat.c f
 # - 3 build wiring - 12 above), dropped when BISECT_EXCLUDE_REST=1.
 BISECT_EXCLUDE_REST="${BISECT_EXCLUDE_REST:-0}"
 BISECT_EXCLUDE_REST_FILES="block/ioprio.c fs/notify/fdinfo.c fs/proc/base.c fs/proc/cmdline.c fs/proc/fd.c fs/proc/task_mmu.c fs/proc_namespace.c fs/readdir.c fs/statfs.c kernel/kallsyms.c"
+
+# NetHunter features layer switch (Sir order 2027-01-01, KSU layer
+# BOOT PASS ke baad). NETHUNTER_ON=1: fragment merge + WireGuard +
+# stage-4 fixes + L-AUDIO + ext/vendor/firmware + ek module zip.
+# Tweak batch is layer me nahi hai.
+NETHUNTER_ON="${NETHUNTER_ON:-0}"
+SCRIPT_DIR="$REPO_DIR"
+stage() { say "=== $* ==="; }
+note() { say "[note] $*"; }
+run_live() { local label="$1"; shift; say "$label"; "$@"; }
+fetch_pinned() { # url pin dest label
+  local url="$1" pin="$2" dest="$3" label="$4" try
+  # Download cache: restored donor tree exact pin + clean ho to
+  # dobara download nahi (Sir order 2026-12-29).
+  if [ -d "$dest/.git" ] && [ "$(git -C "$dest" rev-parse HEAD 2>/dev/null)" = "$pin" ] \
+     && [ -z "$(git -C "$dest" status --porcelain 2>/dev/null)" ]; then
+    say "fetch $label CACHE HIT $pin (download skip)"
+    return 0
+  fi
+  export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+  for try in 1 2 3; do
+    rm -rf "$dest"
+    say "fetch $label try $try"
+    if git init -q "$dest" \
+       && git -C "$dest" remote add origin "$url" \
+       && timeout 900 git -C "$dest" fetch -q --depth=1 origin "$pin" \
+       && timeout 900 git -C "$dest" checkout -q "$pin" \
+       && [ "$(git -C "$dest" rev-parse HEAD)" = "$pin" ]; then
+      say "fetch $label OK $pin"
+      return 0
+    fi
+    say "fetch $label try $try failed"
+  done
+  die "$label clone failed after 3 tries"
+}
+apply_patch() {
+  local p="$1" mfile="${2:-}" mstr="${3:-}"
+  if patch -d "$KSRC" -p1 --dry-run -R < "$p" >/dev/null 2>&1; then
+    echo "  already applied: $(basename "$p")"
+  elif patch -d "$KSRC" -p1 --dry-run < "$p" >/dev/null 2>&1; then
+    patch -d "$KSRC" -p1 < "$p" >/dev/null && echo "  applied: $(basename "$p")"
+  elif [ -n "$mfile" ] && grep -q "$mstr" "$KSRC/$mfile" 2>/dev/null; then
+    echo "  already applied (marker verified; later patch overlaps context): $(basename "$p")"
+  elif grep -q '_defconfig' "$p"; then
+    # Proven ilaaj: some patches carry a defconfig file-diff whose context
+    # is the old tree's defconfig tail (e.g. 02-kprofiles CONFIG_KPROFILES
+    # after KSU lines) which the baseline defconfig does not have. The
+    # config symbols themselves are carried by nethunter-full.config, so
+    # strip only the *_defconfig file-diff sections and retry the rest.
+    local stripped; stripped="$(mktemp)"
+    python3 - "$p" "$stripped" <<'PYEOF'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = open(src).read().splitlines(keepends=True)
+out, skip = [], False
+for ln in lines:
+    if ln.startswith('diff --git ') or ln.startswith('--- a/') or ln.startswith('Index: '):
+        skip = '_defconfig' in ln
+    if not skip:
+        out.append(ln)
+open(dst, 'w').writelines(out)
+PYEOF
+    if patch -d "$KSRC" -p1 --dry-run -R < "$stripped" >/dev/null 2>&1; then
+      echo "  already applied (defconfig section stripped): $(basename "$p")"
+    elif patch -d "$KSRC" -p1 --dry-run < "$stripped" >/dev/null 2>&1; then
+      patch -d "$KSRC" -p1 < "$stripped" >/dev/null && echo "  applied (defconfig section stripped, symbols in nethunter-full.config): $(basename "$p")"
+    else
+      rm -f "$stripped"
+      die "patch does not apply cleanly (even defconfig-stripped): $p (see GAPS.md)"
+    fi
+    rm -f "$stripped"
+  else
+    die "patch does not apply cleanly: $p (see GAPS.md)"
+  fi
+}
+# UCAN backport (Build 11 stage patch): the patch file is a note, not a
+# diff. Proven changes: new file drivers/net/can/usb/ucan.c (mainline
+# v4.19 verbatim, ships in assets/), one Kconfig entry, one Makefile
+# line. In the proven flow it was built in a separate safe-add phase
+# with CONFIG_CAN_UCAN=m enabled only there; here the symbol is carried
+# in nethunter-full.config and the unified build produces ucan.ko.
+apply_ucan() {
+  local kd="$KSRC/drivers/net/can/usb"
+  cp "$SCRIPT_DIR/assets/ucan.c" "$kd/ucan.c"
+  if ! grep -q "config CAN_UCAN" "$kd/Kconfig"; then
+    python3 - "$kd/Kconfig" <<'PYEOF'
+import sys
+f = sys.argv[1]
+s = open(f).read()
+block = ('config CAN_UCAN\n'
+         '\ttristate "Theobroma Systems UCAN interface"\n'
+         '\tdepends on USB\n'
+         '\t---help---\n'
+         '\t  This driver supports the Theobroma Systems UCAN USB CAN\n'
+         '\t  interface (protocol version 3).\n'
+         '\n'
+         '\t  To compile this driver as a module, choose M here: the\n'
+         '\t  module will be called ucan.\n'
+         '\n')
+assert 'endmenu' in s
+s = s.replace('endmenu', block + 'endmenu', 1)
+open(f, 'w').write(s)
+print("ucan Kconfig entry added")
+PYEOF
+  fi
+  grep -q "ucan.o" "$kd/Makefile" || \
+    printf 'obj-$(CONFIG_CAN_UCAN)\t\t+= ucan.o\n' >> "$kd/Makefile"
+  echo "  applied (note-encoded): ucan-backport-v419.patch"
+}
 
 # PREFLIGHT: seconds me error pakdo, download/compile se pehle.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
@@ -97,11 +211,14 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "committed port overlay" "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port overlay missing"
   grep -q 'PORT_COMMIT="9465074d24e7946c1c44a974a36aa43f2de395c8"' "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port pin missing"
   grep -q "v3.4.2-legacy" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU v3.4.2-legacy tag fix missing"
-  if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
-    [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
-      || die "preflight: next-layer hissa KSU layer script me aa gaya"
-  fi
-  say "preflight PASS (syntax, stock pin, stock config, KSU donor pin, KSU/SUSFS bisect switches, no next-layer parts)"
+  grep -q 'NETHUNTER_ON="${NETHUNTER_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter switch missing"
+  grep -q "NetHunter features layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter layer missing"
+  grep -q "nethunter-full.config" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter fragment merge missing"
+  grep -q "BilluHunter-NetHunter-Modules-hotdog.zip" "$REPO_DIR/build-stock-first.sh" || die "preflight: module zip pack missing"
+  grep -q "NETHUNTER_ON" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow NetHunter env missing"
+  [ "$(grep -c '=y' "$REPO_DIR/nethunter-full.config")" = 175 ] || die "preflight: fragment =y count drift"
+  [ "$(grep -c '=m' "$REPO_DIR/nethunter-full.config")" = 633 ] || die "preflight: fragment =m count drift"
+  say "preflight PASS (syntax, stock pin, KSU/SUSFS, NetHunter layer switch + fragment 175y/633m)"
   exit 0
 fi
 
@@ -714,6 +831,305 @@ assert open(p).read().count('ldr\tx16, [stbl, xscno, lsl #3]') >= 2
 print('oplus_root_check hook removal verified in entry.S')
 ROOTCHECKEOF
 
+
+# ---- NetHunter features layer: source stage (Sir order) ----
+# OxygenOS 4.14.180 hisab se port: proven baseline ke NetHunter
+# hisse exact, tweak batch (stage-3) bahar. KSU/SUSFS upar wala
+# committed port hi rehta hai, usme koi badlav nahi.
+if [ "$NETHUNTER_ON" = 1 ]; then
+say "NetHunter features layer ON (tweak batch nahi)"
+cd "$KSRC" || die "cd KSRC failed"
+fetch_pinned https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8150 993439581252cf872cd3c184ed3eb9e0f286f4c3 "$WORK/donor-vendor" vendor-audio
+test "$(git -C "$WORK/donor-vendor" rev-parse HEAD)" = "993439581252cf872cd3c184ed3eb9e0f286f4c3" || die "vendor pin drift"
+AUDIO_BUILTIN=0
+# ------------------------------------------------- L-AUDIO stock built-in
+# Sir order 30 Dec: boot-safe variant4 base + stock features. Audio 25
+# stock vendor modules rebuilt built-in (=y) from official donor pin
+# 9934395: early-init timing, signature and CRC traps all disappear.
+# Copy only; donor-vendor tree stays clean for download cache.
+AUDIO_BUILTIN="${AUDIO_BUILTIN:-0}"
+# Build-B2: audio as =m modules (stock load timing), boot image B1 jaisa.
+stage "L-AUDIO stock modules (25 audio modules =m, Build-B2)"
+AUDIO_SRC="$WORK/donor-vendor/vendor/qcom/opensource/audio-kernel"
+EXTEND_SRC="$WORK/donor-vendor/vendor/oplus/kernel_4.14/audio/driver"
+[ -d "$AUDIO_SRC" ] || die "audio-kernel source missing in donor pin"
+[ -d "$EXTEND_SRC" ] || die "audio_extend source missing in donor pin"
+rm -rf "$KSRC/techpack/audio"
+mkdir -p "$KSRC/techpack/audio"
+cp -a "$AUDIO_SRC/." "$KSRC/techpack/audio/" || die "audio-kernel copy failed"
+rm -rf "$KSRC/techpack/audio/4.0" # atoll only, not sm8150 stock
+mkdir -p "$KSRC/techpack/audio/oplus_extend"
+cp -a "$EXTEND_SRC/." "$KSRC/techpack/audio/oplus_extend/" || die "audio_extend copy failed"
+# Broken donor-layout symlinks -> real in-tree headers (copy, not link)
+for pair in "drivers/pinctrl/pinctrl-utils.h techpack/audio/soc/pinctrl-utils.h" \
+            "drivers/pinctrl/core.h techpack/audio/soc/core.h" \
+            "drivers/base/regmap/internal.h techpack/audio/include/soc/internal.h"; do
+  set -- $pair
+  [ -f "$KSRC/$1" ] || die "audio header source missing: $1"
+  rm -f "$KSRC/$2"; cp "$KSRC/$1" "$KSRC/$2" || die "audio header copy failed: $2"
+done
+python3 - "$KSRC" "$AUDIO_BUILTIN" <<'AUDPYEOF' || die "L-AUDIO config/Kbuild fix failed"
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1]); audio = root/'techpack/audio'; builtin = sys.argv[2]=='1'
+# auto.conf: every =m -> =y, WCD_CPE removed (not in stock set)
+conf = audio/'config/sm8150auto.conf'; t = conf.read_text()
+t = re.sub(r'(?m)^CONFIG_SND_SOC_WCD_CPE=.*\n', '', t)
+if builtin: t = re.sub(r'(?m)=m$', '=y', t)
+conf.write_text(t)
+assert 'WCD_CPE' not in conf.read_text()
+if builtin:
+    assert '=m' not in conf.read_text() and conf.read_text().count('=y') == 43
+else:
+    assert conf.read_text().count('=m') == 43, conf.read_text().count('=m')
+# autoconf.h: Oplus extensions on (stock parity), TFA9894 define, no CPE
+ah = audio/'config/sm8150autoconf.h'; t = ah.read_text()
+t = re.sub(r'(?m)^#define CONFIG_SND_SOC_WCD_CPE.*\n', '', t)
+if '#define OPLUS_ARCH_EXTENDS' not in t:
+    t = '#define OPLUS_ARCH_EXTENDS 1\n' + t
+if '#define CONFIG_SND_SOC_TFA9894' not in t:
+    t += '\n#define CONFIG_SND_SOC_TFA9894 1\n'
+ah.write_text(t)
+assert 'CONFIG_SND_SOC_WCD_CPE' not in ah.read_text()
+assert 'CONFIG_SOUND_CONTROL' not in ah.read_text()
+# DSM link trap (run 52628310886): max98937 calls afe_dsm_* unconditionally
+# (USE_DSM_MISC_DEV), but q6afe.c gates the definitions behind
+# CONFIG_SND_SOC_MAX98937, which the force-include did not deliver to
+# that TU. Stock has max98937 (auto.conf =y above), so drop only the
+# inner CONFIG gate in the copy; outer OPLUS_ARCH_EXTENDS gate stays.
+q6 = audio/'dsp/q6afe.c'; t = q6.read_text()
+gate = '#if defined(OPLUS_ARCH_EXTENDS) && !defined(OPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL)\n#ifdef CONFIG_SND_SOC_MAX98937\n'
+assert t.count(gate) == 2, t.count(gate)  # DSM param cases + DSM definitions
+t = t.replace(gate, '#if defined(OPLUS_ARCH_EXTENDS) && !defined(OPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL)\n/* stock max98937 present: DSM unconditional */\n')
+# matching inner #endif is the one right before outer #endif comment
+tail = '#endif\n#endif /* OPLUS_ARCH_EXTENDS */'
+assert t.count(tail) == 2, t.count(tail)
+t = t.replace(tail, '#endif /* OPLUS_ARCH_EXTENDS */')
+q6.write_text(t)
+for sym in ('afe_dsm_rx_get_params','afe_dsm_set_calib','afe_dsm_ramp_dn_cfg','afe_dsm_pre_calib','afe_dsm_post_calib','afe_dsm_get_calib','afe_dsm_set_status'):
+    assert f'EXPORT_SYMBOL({sym})' in q6.read_text(), sym
+print('[l-audio] q6afe DSM gate opened (stock max98937)')
+# Speaker-amp traversal trap: max989xx/ + tfa9894/ missing in KERNEL_BUILD
+kb = audio/'asoc/codecs/Kbuild'; t = kb.read_text()
+for d in ('max989xx/', 'tfa9894/'):
+    if not re.search(r'obj-y\s*\+=\s*'+re.escape(d), t):
+        m = re.search(r'(?m)^(\s*obj-y\s*\+=\s*wcd937x/.*)$', t)
+        assert m, 'wcd937x traversal anchor missing'
+        t = t[:m.end()] + '\n\tobj-y\t+= ' + d + t[m.end():]
+kb.write_text(t)
+assert len(re.findall(r'obj-y\s*\+=\s*max989xx/', kb.read_text())) == 1
+assert len(re.findall(r'obj-y\s*\+=\s*tfa9894/', kb.read_text())) == 1
+# AUDIO_ROOT/AUDIO_BLD_DIR donor layout -> this tree, every Kbuild
+for f in audio.rglob('Kbuild'):
+    t = f.read_text(errors='ignore')
+    t2 = re.sub(r'(?m)^[ \t]*AUDIO_BLD_DIR :=.*$', '\tAUDIO_BLD_DIR := $(srctree)', t)
+    t2 = re.sub(r'(?m)^[ \t]*AUDIO_ROOT :=.*$', '\tAUDIO_ROOT := $(srctree)/techpack/audio', t2)
+    t2 = re.sub(r'(?m)^[ \t]*KDIR :=.*kernel/msm-.*$', 'KDIR := $(srctree)', t2)
+    if t2 != t: f.write_text(t2)
+bad = [str(f) for f in audio.rglob('Kbuild') if 'kernel/msm-' in f.read_text(errors='ignore')]
+assert not bad, bad
+# audio_extend built-in, no -Werror on vendor code
+ek = audio/'oplus_extend/Kbuild'; t = ek.read_text()
+if builtin: t = t.replace('obj-m += audio_extend_dlkm.o', 'obj-y += audio_extend_dlkm.o')
+t = t.replace('-Werror', '')
+ek.write_text(t)
+assert ('obj-y' if builtin else 'obj-m') + ' += audio_extend_dlkm.o' in ek.read_text()
+# Makefile: extend traversal + force autoconf/include for every subdir.
+# -U OP_SPECIFIC: stock DLKM build had no native-features -D, so q6afe
+# DSM block (afe_dsm_*) compiled and max98937 linked against it. In-tree
+# native features define it, gating DSM out -> vmlinux undefined afe_dsm_*
+# (run 52628310886). Undef in audio subdir restores stock macro env;
+# subdir-ccflags come after KBUILD_CFLAGS, so -U wins over top -D.
+mk = audio/'Makefile'; t = mk.read_text()
+add = ('\nobj-y += oplus_extend/\n'
+       'subdir-ccflags-y += -UOPLUS_FEATURE_OP_SPECIFIC_AUDIO_KERNEL '
+       '-include $(srctree)/techpack/audio/config/sm8150autoconf.h '
+       '-I$(srctree)/techpack/audio/include -I$(srctree)/techpack/audio/include/uapi\n')
+if 'oplus_extend/' not in t:
+    mk.write_text(t.rstrip() + '\n' + add)
+print('[l-audio] config/Kbuild fixes OK: 43 ' + ('=y' if builtin else '=m') + ', CPE out, amps traversed')
+AUDPYEOF
+[ -z "$(find "$KSRC/techpack/audio" -xtype l -print -quit)" ] || die "L-AUDIO broken symlink remains"
+[ -z "$(git -C "$WORK/donor-vendor" status --porcelain)" ] || die "L-AUDIO donor tree dirty (cache poison)"
+# Parent wiring (run 52626826315 fail was my assert, not wiring): OOS
+# techpack/Kbuild auto-traverses every techpack subdir (techpack-dirs
+# find), so audio/ is included with no literal "audio/" string. Only
+# append explicit traversal if neither auto-dirs nor audio/ is present
+# (appending on top of auto-dirs would traverse audio twice).
+if grep -q "techpack-dirs" "$KSRC/techpack/Kbuild" 2>/dev/null; then
+  say "techpack auto-traversal present (audio/ included by techpack-dirs)"
+elif ! grep -rq "audio/" "$KSRC/techpack/Kbuild" "$KSRC/techpack/Makefile" 2>/dev/null; then
+  if [ -f "$KSRC/techpack/Kbuild" ]; then
+    echo "obj-y += audio/" >> "$KSRC/techpack/Kbuild"
+  elif [ -f "$KSRC/techpack/Makefile" ]; then
+    echo "obj-y += audio/" >> "$KSRC/techpack/Makefile"
+  else
+    echo "obj-y += audio/" > "$KSRC/techpack/Kbuild"
+  fi
+fi
+grep -qE "techpack-dirs|audio/" "$KSRC/techpack/Kbuild" 2>/dev/null \
+  || grep -q "audio/" "$KSRC/techpack/Makefile" 2>/dev/null \
+  || die "techpack audio wiring missing"
+say "L-AUDIO stock modules staged (donor clean, cache safe)"
+
+# WireGuard donor worktree ensure (cached tree me port skip hua ho to)
+if [ ! -d "$KSRC/drivers/net/wireguard" ] && [ ! -d "$KSUN17/drivers/net/wireguard" ]; then
+  git -C "$KSRC" remote get-url crdroid >/dev/null 2>&1 || git -C "$KSRC" remote add crdroid "$KSUN_REPO"
+  git -C "$KSRC" cat-file -e "$KSUN_COMMIT^{commit}" 2>/dev/null || timeout 900 git -C "$KSRC" fetch -q --depth=1 crdroid "$KSUN_COMMIT" || die "ksu donor fetch for WireGuard failed"
+  git -C "$KSRC" branch -f ksun17 "$KSUN_COMMIT"
+  git -C "$KSRC" worktree prune || true
+  rm -rf "$KSUN17"
+  git -C "$KSRC" worktree add -q "$KSUN17" ksun17 || die "ksu donor worktree for WireGuard failed"
+fi
+# ------------------------------------------------- WireGuard (donor copy)
+# Pristine OnePlusOSS baseline tree has no WireGuard; the 26-27 Dec
+# build inherited it from the crDroid base tree. Copy the proven
+# donor implementation (drivers/net/wireguard + uapi header) and its
+# Kconfig/Makefile hooks from the KSUN17 donor worktree, before the
+# config assert (run 52452480382: CONFIG_WIREGUARD dropped).
+stage "2b - WireGuard donor copy (crDroid $KSUN_BRANCH)"
+if [ -d "$KSRC/drivers/net/wireguard" ] && grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig"; then
+  echo "  already present - skipping"
+else
+  [ -d "$KSUN17/drivers/net/wireguard" ] || die "donor wireguard missing in KSUN17 tree"
+  rm -rf "$KSRC/drivers/net/wireguard"
+  cp -a "$KSUN17/drivers/net/wireguard" "$KSRC/drivers/net/wireguard"
+  cp -a "$KSUN17/include/uapi/linux/wireguard.h" "$KSRC/include/uapi/linux/wireguard.h"
+  python3 - "$KSUN17/drivers/net/Kconfig" "$KSRC/drivers/net/Kconfig" <<'WGEOF'
+import re, sys
+donor = open(sys.argv[1]).read()
+m = re.search(r'(?ms)^config WIREGUARD\n.*?^config WIREGUARD_DEBUG\n.*?(?=^config |\Z)', donor)
+if not m:
+    sys.exit("donor WIREGUARD Kconfig block not found")
+block = m.group(0).rstrip() + "\n\n"
+dst = open(sys.argv[2]).read()
+if "config WIREGUARD\n" not in dst:
+    anchor = "config DUMMY\n"
+    if anchor in dst:
+        # insert after the DUMMY block, before next config
+        i = dst.index(anchor)
+        j = dst.find("\nconfig ", i)
+        dst = dst[:j+1] + block + dst[j+1:]
+    else:
+        dst = dst.rstrip() + "\n\n" + block
+    open(sys.argv[2], "w").write(dst)
+print("wireguard Kconfig hook added")
+WGEOF
+  grep -q 'CONFIG_WIREGUARD' "$KSRC/drivers/net/Makefile" || \
+    sed -i '/^obj-$(CONFIG_DUMMY)/a obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile"
+  grep -q '^config WIREGUARD$' "$KSRC/drivers/net/Kconfig" || die "WIREGUARD Kconfig hook failed"
+  grep -q 'obj-$(CONFIG_WIREGUARD) += wireguard/' "$KSRC/drivers/net/Makefile" || die "WIREGUARD Makefile hook failed"
+  echo "  wireguard donor copy + hooks done"
+fi
+say "BISECT4: WireGuard copy RESTORED (KSU residue still skipped)"
+
+# ------------------------------------------------- Compat type definitions
+stage "4 - Module-build source fixes (Build 11 stage patches)"
+for p in "$SCRIPT_DIR"/patches/*.patch; do
+  case "$(basename "$p")" in
+    01-*|02-*|03-*|04-*|05-*|06b-*|08-*|09-*|10-bbr2*|11-klapse*|12-sound*|13-sweep*|14-sound*|16-bbr2*|btclone*|bluetooth.h.patch|hci.h.patch|hci_core.c.patch|btusb.c.patch|btrtl.c.patch) continue ;;
+  esac
+  if [ "$(basename "$p")" = "ucan-backport-v419.patch" ]; then
+    apply_ucan
+  else
+    apply_patch "$p"
+  fi
+done
+
+# peak_usb va_start fix (proven tree): pcan_msg_add_rec takes its last
+# named parameter as u8, which undergoes default argument promotion -
+# clang rejects va_start on it (-Werror,-Wvarargs). The proven fix
+# widens the parameter to int (call sites pass u8 values, unaffected).
+PCAN="$KSRC/drivers/net/can/usb/peak_usb/pcan_usb_pro.c"
+if [ -f "$PCAN" ] && grep -q "pcan_msg_add_rec(struct pcan_usb_pro_msg \*pm, u8 id" "$PCAN"; then
+  sed -i 's/static int pcan_msg_add_rec(struct pcan_usb_pro_msg \*pm, u8 id, \.\.\.)/static int pcan_msg_add_rec(struct pcan_usb_pro_msg *pm, int id, ...)/' "$PCAN" || true
+  echo "peak_usb va_start fix applied"
+fi
+
+# NEXT_BUDDY tweak batch me hai, is layer me nahi (Sir layer order)
+
+# ath6kl parentheses fix (proven tree): a double-parenthesised equality
+# in ath6kl/main.c trips clang -Werror,-Wparentheses-equality; the
+# proven fix drops the extra parentheses (meaning unchanged).
+ATH6="$KSRC/drivers/net/wireless/ath/ath6kl/main.c"
+if [ -f "$ATH6" ] && grep -q "if ((vif->nw_type == INFRA_NETWORK))" "$ATH6"; then
+  sed -i 's/if ((vif->nw_type == INFRA_NETWORK)) {/if (vif->nw_type == INFRA_NETWORK) {/' "$ATH6" || true
+  echo "ath6kl parentheses fix applied"
+fi
+
+# In-tree staging RTL8188EU: clang warning fixes (proven in the learning
+# build; harmless no-ops where a line is already fixed).
+RTW="$KSRC/drivers/staging/rtl8188eu"
+if [ -d "$RTW" ]; then
+  sed -i 's|!memcmp(\(.*\)) == false|memcmp(\1) != 0|g' "$RTW"/core/*.c 2>/dev/null || true
+  sed -i 's/if ((pwrpriv->rpwm == pslv))/if (pwrpriv->rpwm == pslv)/' "$RTW/core/rtw_pwrctrl.c" 2>/dev/null || true
+  grep -q "ccflags-y += -Wno-error" "$RTW/Makefile" || echo "ccflags-y += -Wno-error" >> "$RTW/Makefile"
+  echo "rtl8188eu staging compat fixes applied"
+fi
+
+# QCACLD undefined symbol fix: wlan.ko references get_task_cred, but
+# kernel/cred.c never exports it, so modpost warns "get_task_cred
+# undefined" and the module cannot load. Export it (idempotent).
+CRED="$KSRC/kernel/cred.c"
+if [ -f "$CRED" ] && ! grep -q "EXPORT_SYMBOL(get_task_cred)" "$CRED"; then
+  python3 - "$CRED" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "\treturn cred;\n}\n\n/*\n * Allocate blank credentials"
+new = "\treturn cred;\n}\nEXPORT_SYMBOL(get_task_cred);\n\n/*\n * Allocate blank credentials"
+assert old in s, "get_task_cred anchor not found in kernel/cred.c"
+open(p, 'w').write(s.replace(old, new, 1))
+PYEOF
+  echo "get_task_cred export added for QCACLD wlan.ko"
+fi
+
+# ThinLTO cache: the top-level Makefile passes
+# --thinlto-cache-dir=.thinlto-cache, and the cache grew to 9.7 GB during
+# Stage 6 (attempt 16, 2026-12-10 01:43 IST) until the workspace hit the
+# quota wall and modpost died with a Bus error (Error 135). The cache is
+# only a link-speed optimisation: the QCACLD link already proves the build
+# works without it, so drop the flag from the main tree (same fix as Stage 7
+# does for the QCACLD copy) and remove any cache left by an earlier run.
+sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$KSRC/Makefile" || true
+[ -d "$KOUT/.thinlto-cache" ] && rm -rf "$KOUT/.thinlto-cache" || true
+
+
+echo '[baseline] scoped fixes block running'
+# agreed fixes: scoped defines + link stubs missing from stock tree
+python3 - <<'PYEOF'
+import os
+def prepend(path,line):
+    try: txt=open(path,errors='ignore').read()
+    except OSError: return
+    if line not in txt: open(path,'w').write(line+'\n'+txt)
+prepend('drivers/irqchip/irq-gic-v3.c','#define IRQ_NAME_GLINK 0')
+# Stock tree ion.c already carries the atomic include plus
+# extern bool ion_cnt_enable / extern atomic_long_t ion_total_size
+# (definitions live in the healthinfo layer, HEALTHINFO=y).
+# The old donor prepend of static int definitions redeclared
+# ion_cnt_enable with a conflicting type, so it is gone.
+# Batch1: rf_cable Makefile line kept, real vendor code in Batch1 block
+
+try:
+    # Stock tree oplus_link_stubs.c already defines oplus_mount_block,
+    # oplus_exec_block, is_unlocked, oplus_root_check_succ and
+    # oplus_root_reboot (rootguard documented OFF surface) and already
+    # includes linux/fs.h + linux/pm.h. Re-adding them was a duplicate
+    # definition error. is_heavy_load_task is also already defined
+    # in the tree (kernel/special_opt/special_opt.c), so appending a
+    # stub for it was a multiple-definition link error. Only append
+    # the one stub the tree lacks, guarded so the block stays
+    # idempotent.
+    t=open('kernel/oplus_link_stubs.c').read()
+    if 'mm_fb_kevent' not in t:
+        t+='void mm_fb_kevent(int a,int b,const char *c,int d,const char *e,...){}\n'
+    open('kernel/oplus_link_stubs.c','w').write(t)
+except OSError: pass
+PYEOF
+
+say "NetHunter source stage done (L-AUDIO, WireGuard, stage-4 fixes)"
+fi
+
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
 export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
@@ -728,6 +1144,46 @@ for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_
   sed -i "s/^# $cfg is not set$/$cfg=y/" out/.config
   grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
 done
+
+if [ "$NETHUNTER_ON" = 1 ]; then
+# NFC PN553/P73 wapas: stock CONFIG_NFC_PN553_DEVICES=y +
+# CONFIG_NXP_P73_DEVICES=y, lekin drivers/nfc/Kconfig unki Kconfig
+# source hi nahi karta (Makefile obj lines maujud hain), isliye
+# olddefconfig dono symbol gira deta tha (final absent, run
+# 52545140201 config-diff). Stock me CONFIG_NFC=n ke saath dono =y
+# hain, isliye source NFC menu ke BAHAR, oplus_nfc ke baad.
+python3 - "$KSRC/drivers/nfc/Kconfig" <<'NFCPYEOF' || die "NFC PN553/P73 Kconfig source fix failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+anchor='source "drivers/nfc/oplus_nfc/Kconfig"'
+assert t.count(anchor)==1, t.count(anchor)
+for src in ('source "drivers/nfc/pn553-i2c/Kconfig"','source "drivers/nfc/p73-spi/Kconfig"'):
+    if src not in t:
+        t=t.replace(anchor, anchor+'\n'+src, 1)
+f.write_text(t)
+assert t.count('pn553-i2c/Kconfig')==1 and t.count('p73-spi/Kconfig')==1
+print('[nfc] PN553/P73 Kconfig sourced OK')
+NFCPYEOF
+for cfg in CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES; do
+  grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
+done
+
+
+  # NetHunter fragment merge (175 =y + 633 =m). Fragment ke KSU-off
+  # lines neeche KSU config block =y se override hongi (assert fail-hard).
+  "$KSRC/scripts/kconfig/merge_config.sh" -m -O out out/.config "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
+  sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' out/.config
+  sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' out/.config
+  echo "CONFIG_WIREGUARD=y" >> out/.config
+  for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI CONFIG_VIDEO_IR_I2C CONFIG_HID_QVR; do
+    echo "$cfg=y" >> out/.config
+  done
+  echo "# CONFIG_TOUCHPANEL_NT_PEN_SUPPORT is not set" >> out/.config
+  for cfg in CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES; do
+    echo "$cfg=y" >> out/.config
+  done
+  say "NetHunter fragment merged (175 =y + 633 =m), KSU assert aage"
+fi
 touch .scmversion out/.scmversion
 # KernelSU layer config. SUSFS_ON=1 sets SUSFS + sub-options =y
 # (donor defconfig exact, explicit fail-hard); SUSFS_ON=0 (bisect)
@@ -791,9 +1247,27 @@ elif [ "$KSU_ON" = 1 ]; then
   done
   say "BISECT config verified: CONFIG_KSU=y, CONFIG_KSU_MANUAL_HOOK=y, CONFIG_KSU_SUSFS is not set"
 fi
+
+if [ "$NETHUNTER_ON" = 1 ]; then
+  for cfg in CONFIG_IOSCHED_BFQ CONFIG_SCSI_MQ_DEFAULT CONFIG_CPU_IDLE_GOV_TEO CONFIG_DRM_MSM_KCAL_CTRL CONFIG_KPROFILES CONFIG_AUTO_KPROFILES_MSM_DRM CONFIG_KLAPSE CONFIG_BOEFFLA_WL_BLOCKER CONFIG_WAKE_GESTURES CONFIG_PELT_UTIL_HALFLIFE_16; do
+    if grep -q "^$cfg=y" out/.config; then die "tweak batch symbol on in NetHunter layer: $cfg"; fi
+  done
+  grep -q '^CONFIG_PELT_UTIL_HALFLIFE_32=y' out/.config || die "PELT halflife 32 missing"
+  for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_IR_NEC_DECODER CONFIG_IR_RC5_DECODER CONFIG_IR_RC6_DECODER CONFIG_IR_JVC_DECODER CONFIG_IR_SONY_DECODER CONFIG_IR_SANYO_DECODER CONFIG_IR_SHARP_DECODER CONFIG_IR_MCE_KBD_DECODER CONFIG_IR_XMP_DECODER CONFIG_VIDEO_IR_I2C CONFIG_HID_QVR CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES CONFIG_WIREGUARD; do
+    grep -q "^$cfg=y" out/.config || die "NetHunter/stock-parity symbol not =y: $cfg"
+  done
+  for cfg in CONFIG_HID CONFIG_HIDRAW CONFIG_HID_CP2112 CONFIG_USB_CONFIGFS_F_UVC CONFIG_DEFAULT_BBR CONFIG_BT_RFCOMM CONFIG_CAN CONFIG_USB_GADGET CONFIG_MAC80211 CONFIG_CFG80211 CONFIG_OVERLAY_FS CONFIG_F2FS_FS CONFIG_SCSI_UFSHCD; do
+    grep -qE "^${cfg}=(y|m)$" out/.config || die "$cfg missing in NetHunter final config"
+  done
+  FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
+  while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" out/.config || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
+  say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"
+  [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
+  say "NetHunter config verified: fragment pura, tweak batch OFF, KSU/SUSFS =y"
+fi
 grep '^CONFIG_LOCALVERSION=' out/.config
 cp out/.config "$WORK/out/stock-first.config"
-say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST), HEALTHINFO/MEM_MONITOR/JANK =y"
+say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON NETHUNTER_ON=$NETHUNTER_ON), HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
 # ccache: unchanged file dobara compile nahi (Sir ka time-bachao
@@ -830,6 +1304,440 @@ if [ "$(stat -c%s "$WORK/out/Image")" = "35936272" ] && [ "$(md5sum "$WORK/out/I
   say "IMAGE MATCH F.22 stock target"
 else
   say "IMAGE DIFFERS from F.22 stock target - difference reported, not hidden"
+fi
+
+
+# ---- NetHunter module pack: QCACLD Route B + ext + firmware + ek zip ----
+if [ "$NETHUNTER_ON" = 1 ]; then
+KOUT="$KSRC/out"; DIST="$WORK/out"; RAW="$WORK/out/raw-modules"; MODSTAGE="$WORK/modstage"
+EXT="$WORK/ext-src"; VENDOR="$WORK/vendor-bundle"; JOBS="$(nproc)"
+mkdir -p "$RAW" "$MODSTAGE" "$EXT"
+rm -f "$RAW"/*.ko "$MODSTAGE"/*.ko
+AUDIO_KO=$(find "$KOUT/techpack/audio" -name '*.ko' | wc -l)
+find "$KOUT/techpack/audio" -name '*.ko' -exec basename {} \; | sort
+[ "$AUDIO_KO" = 25 ] || die "L-AUDIO =m module count $AUDIO_KO != 25"
+say "L-AUDIO =m proof: 25 audio .ko built"
+# ---- Batch1 Route-B signed wlan.ko + module signature/CRC milan ----
+if grep -q '^CONFIG_MODULE_SIG_FORCE=y' "$KOUT/.config"; then die "MODULE_SIG_FORCE must stay off for stock vendor modules"; fi
+grep -q '^CONFIG_MODULE_SIG=y' "$KOUT/.config" || die "MODULE_SIG missing"
+grep -q '^CONFIG_MODVERSIONS=y' "$KOUT/.config" || die "MODVERSIONS missing"
+grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$KOUT/.config" || die "MODULE_SIG_SHA512 missing"
+[ -s "$KOUT/certs/signing_key.pem" ] || die "kernel signing key missing"
+[ -s "$KOUT/certs/signing_key.x509" ] || die "kernel signing cert missing"
+[ -x "$KOUT/scripts/sign-file" ] || die "sign-file missing"
+VENDOR_BUNDLE="$WORK/vendor-bundle"; rm -rf "$VENDOR_BUNDLE"; mkdir -p "$VENDOR_BUNDLE"
+tar --no-same-owner -xJf "$REPO_DIR/vendor-drivers.tar.xz" -C "$VENDOR_BUNDLE" || die "vendor bundle extract failed"
+[ -d "$VENDOR_BUNDLE/qcacld-3.0" ] || die "qcacld-3.0 missing in bundle"
+NH_SRC="$WORK/kernel-qcacld"; NH_OUT="$WORK/out-qcacld"
+rm -rf "$NH_SRC" "$NH_OUT"; mkdir -p "$NH_SRC" "$NH_OUT"
+tar -C "$KSRC" --exclude=.git --exclude=out -cf - . | tar -C "$NH_SRC" --no-same-owner -xf - || die "qcacld tree copy failed"
+mkdir -p "$NH_SRC/drivers/staging/qcacld-3.0" "$NH_SRC/drivers/staging/qca-wifi-host-cmn"
+cp -a "$VENDOR_BUNDLE/qcacld-3.0/." "$NH_SRC/drivers/staging/qcacld-3.0/"
+cp -a "$VENDOR_BUNDLE/qca-wifi-host-cmn/." "$NH_SRC/drivers/staging/qca-wifi-host-cmn/"
+[ -d "$NH_SRC/drivers/staging/fw-api" ] || cp -a "$VENDOR_BUNDLE/fw-api" "$NH_SRC/drivers/staging/fw-api"
+python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B1PYEOF' || die "qcacld Kbuild INCS fix failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+anchor='INCS := -I $(srctree)/$(WLAN_ROOT)/inc \\\n'
+assert t.count(anchor)==1, t.count(anchor)
+if '$(HDD_INC)' not in t.split('INCS :=',1)[1].split('\n\n',1)[0]:
+    t=t.replace(anchor, anchor+'\t\t$(HDD_INC) \\\n\t\t$(WMA_INC) \\\n',1)
+    f.write_text(t)
+print('[batch1] qcacld INCS HDD/WMA OK')
+B1PYEOF
+mkdir -p "$NH_SRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/dfs/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/regulatory/core/inc"
+python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B2PYEOF' || die "qcacld Kbuild nested include fix failed"
+import pathlib,sys,re
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+bad='-I $(srctree)/$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
+assert t.count(bad)==1, t.count(bad)
+f.write_text(t.replace(bad,'$(UMAC_TARGET_GPIO_INC)'))
+print('[batch1] qcacld nested include fixed')
+B2PYEOF
+sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
+cp "$KOUT/.config" "$NH_OUT/.config"
+echo "CONFIG_QCA_CLD_WLAN=m" >> "$NH_OUT/.config"
+cp "$KOUT/Module.symvers" "$NH_OUT/Module.symvers"
+find "$NH_SRC/drivers/staging/qcacld-3.0" "$NH_SRC/drivers/staging/qca-wifi-host-cmn" "$NH_SRC/drivers/staging/fw-api" -type d -print0 | while IFS= read -r -d '' d; do printf -- '-I%s\n' "$d"; done > "$WORK/qcacld-inc.rsp"
+[ -s "$WORK/qcacld-inc.rsp" ] || die "qcacld include response missing"
+make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn MODNAME=wlan WLAN_PROFILE=default KCFLAGS="-Wno-error -Dktime_get_boottime_ns=ktime_get_boot_ns @$WORK/qcacld-inc.rsp -I$NH_SRC/drivers/staging/qcacld-3.0/core/hdd/src" prepare scripts || die "qcacld prepare failed"
+make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn MODNAME=wlan WLAN_PROFILE=default KCFLAGS="-Wno-error -Dktime_get_boottime_ns=ktime_get_boot_ns @$WORK/qcacld-inc.rsp -I$NH_SRC/drivers/staging/qcacld-3.0/core/hdd/src" M=drivers/staging/qcacld-3.0 modules || die "qcacld wlan.ko compile failed"
+[ -s "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" ] || die "wlan.ko missing after compile"
+cp "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" "$WORK/out/qca_cld3_wlan.ko"
+"$GCC_DIR/bin/aarch64-linux-android-strip" --strip-debug "$WORK/out/qca_cld3_wlan.ko" || die "wlan strip failed"
+"$KOUT/scripts/sign-file" sha512 "$KOUT/certs/signing_key.pem" "$KOUT/certs/signing_key.x509" "$WORK/out/qca_cld3_wlan.ko" || die "wlan sign failed"
+python3 - "$WORK/out/qca_cld3_wlan.ko" "$WORK/out/utsrelease.txt" <<'B1PYEOF' || die "wlan signature/vermagic assert failed"
+import sys
+data=open(sys.argv[1],'rb').read(); rel=open(sys.argv[2]).read().strip()
+assert data.endswith(b'~Module signature appended~\n'), "signature trailer missing"
+assert rel.encode() in data, "vermagic release not in wlan.ko"
+print("[batch1] wlan.ko signed, vermagic OK, bytes", len(data))
+B1PYEOF
+say "Batch1 signed Route-B wlan.ko done: $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes md5 $(md5sum "$WORK/out/qca_cld3_wlan.ko"|cut -d' ' -f1)"
+strings "$WORK/out/Image" | grep -m1 "Linux version" || true
+
+MAKEARGS=(ARCH=arm64 "CC=$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- "CROSS_COMPILE=$GCC_DIR/bin/aarch64-linux-android-")
+DUPKO=$(find "$KOUT" -name '*.ko' -printf '%f\n' | sort | uniq -d)
+[ -z "$DUPKO" ] || die "duplicate module basenames would overwrite: $DUPKO"
+find "$KOUT" -name '*.ko' -exec cp {} "$RAW/" \;
+# Build-B2: audio *_dlkm.ko -> stock audio_*.ko names
+for ko in "$RAW"/*_dlkm.ko; do
+  [ -e "$ko" ] || continue
+  b=$(basename "$ko" _dlkm.ko)
+  if [ "$b" = machine ]; then mv "$ko" "$RAW/audio_machine_msmnile.ko";
+  elif [ "$b" = audio_extend ]; then mv "$ko" "$RAW/audio_extend.ko";
+  else mv "$ko" "$RAW/audio_$b.ko"; fi
+done
+AUDIO_NAMES="audio_adsp_loader.ko audio_apr.ko audio_extend.ko audio_hdmi.ko audio_machine_msmnile.ko audio_max98937.ko audio_mbhc.ko audio_native.ko audio_pinctrl_wcd.ko audio_platform.ko audio_q6.ko audio_q6_notifier.ko audio_q6_pdr.ko audio_stub.ko audio_swr.ko audio_swr_ctrl.ko audio_tfa9894.ko audio_usf.ko audio_wcd934x.ko audio_wcd9360.ko audio_wcd9xxx.ko audio_wcd_core.ko audio_wcd_spi.ko audio_wglink.ko audio_wsa881x.ko"
+for name in $AUDIO_NAMES; do [ -s "$RAW/$name" ] || die "audio module missing after rename: $name"; done
+say "audio modules renamed stock names: 25/25"
+cp "$WORK/out/qca_cld3_wlan.ko" "$RAW/qca_cld3_wlan.ko"
+cp "$WORK/out/Image" "$RAW/Image"
+say "raw modules before ext: $(ls "$RAW"/*.ko | wc -l)"
+SKIP_EXT=0
+# ----------------------------------------------------------- external drivers
+# Pinned sources and per-driver fixes are taken from the stage 2 / stage 3 /
+# stage-hw build reports (see MANIFEST.md). Built as M= modules against the
+# main tree + output, exactly like the proven run-ext3.sh flow.
+ext_make() { # ext_make <srcdir> [extra make vars...]
+  local dir="$1"; shift
+  run_live "external driver build: $(basename "$dir")" \
+    make -C "$KSRC" O="$KOUT" "${MAKEARGS[@]}" -j"$JOBS" M="$dir" "$@" modules
+}
+ext_src() { # ext_src <name> - bundled external driver source must exist
+  [ -d "$EXT/$1" ] || die "bundled external driver source missing: $1 (ext-drivers.tar.xz)"
+  say "external driver source ready (bundled, no clone): $1"
+}
+if [ "$SKIP_EXT" = "0" ]; then
+  stage "8 - External drivers (bundled sources, no clone)"
+  # All external driver sources ship inside this package
+  # (ext-drivers.tar.xz, pinned proven versions, credits in
+  # EXT-CREDIT.txt). Nothing is cloned or downloaded in this stage.
+  if [ ! -f "$EXT/.ext-bundle-extracted" ]; then
+    run_live "external driver bundle extract" tar --no-same-owner -xJf "$REPO_DIR/ext-drivers.tar.xz" -C "$EXT"
+    touch "$EXT/.ext-bundle-extracted"
+  fi
+  # rtl8188eus / mt76 / rtw88 come from the bundled vendor drivers
+  # (extracted in Stage 7; extract again if Stage 7 was skipped).
+  if [ ! -d "$VENDOR/rtl8188eus" ]; then
+    rm -rf "$VENDOR"; mkdir -p "$VENDOR"
+    run_live "vendor driver bundle extract" tar --no-same-owner -xJf "$REPO_DIR/vendor-drivers.tar.xz" -C "$VENDOR"
+  fi
+
+  # RTL8811AU/8812AU/8814AU/8821AU - aircrack-ng rtl8812au @7344855
+  ext_src rtl8812au
+  sed -i 's/-Wno-stringop-overread//g' "$EXT/rtl8812au/Makefile"
+  ext_make "$EXT/rtl8812au" CONFIG_PLATFORM_ANDROID_ARM64=y CONFIG_88XXAU=m
+  cp "$EXT/rtl8812au/88XXau.ko" "$RAW/" || die "88XXau.ko missing"
+
+  # RTL8192EU - Mange rtl8192eu-linux-driver @c629cc9 (+ recorded source fixes)
+  ext_src rtl8192eu
+  sed -i 's/_RTL88812A_SRESET_H_/_RTL8192E_SRESET_H_/g; s/_RTL8812A_SRESET_H_/_RTL8192E_SRESET_H_/g' "$EXT/rtl8192eu/include/rtl8192e_sreset.h" || true
+  sed -i 's/u16 kflags/gfp_t kflags/g' "$EXT/rtl8192eu/os_dep/linux/rtw_cfgvendor.c" || true
+  sed -i '/^[[:space:]]*i = i;[[:space:]]*$/d' "$EXT/rtl8192eu/hal/phydm/phydm_math_lib.c" || true
+  # Remove circular 'EXTRA_CFLAGS += $(ccflags-y)' (Makefile line 2358) and
+  # 'EXTRA_LDFLAGS += $(ldflags-y)' (line 2359): scripts/Makefile.lib
+  # already does 'ccflags-y += $(EXTRA_CFLAGS)' (line 4) and
+  # 'ldflags-y += $(EXTRA_LDFLAGS)' (line 6), so each line makes its own
+  # variable reference itself and make stops at stage 2 / MODPOST with
+  # "Recursive variable ... references itself (eventually)". The driver's
+  # own ccflags-y / ldflags-y still apply directly to the compile/link.
+  # (ldflags line removed first — attempt 14, 2026-12-10 01:27 IST; the
+  # ccflags line then failed the same way in attempt 27, 02:52 IST.)
+  sed -i '/^EXTRA_CFLAGS += \$(ccflags-y)$/d' "$EXT/rtl8192eu/Makefile" || true
+  sed -i '/^EXTRA_LDFLAGS += \$(ldflags-y)$/d' "$EXT/rtl8192eu/Makefile" || true
+  ext_make "$EXT/rtl8192eu" CONFIG_PLATFORM_ARM_AARCH64=y CONFIG_RTL8192EU=m \
+    KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement -Wno-header-guard"
+  cp "$EXT/rtl8192eu/8192eu.ko" "$RAW/" || die "8192eu.ko missing"
+
+  # RTL8188EUS NetHunter-patched - aircrack-ng rtl8188eus @af3bf00 (V0lk3n pin)
+  EUS="$VENDOR/rtl8188eus"
+  if [ -d "$EUS" ]; then
+    sed -i 's/u16 kflags/gfp_t kflags/g' "$EUS/os_dep/linux/rtw_cfgvendor.c" || true
+    sed -i 's/-Wno-cast-function-type//g' "$EUS/Makefile" || true
+    sed -i 's/_RTL88814A_/_RTL8814A_/g' "$EUS/include/rtl8814a_sreset.h" || true
+    # Pass CONFIG_RTL8188EU=m on the make command line: the driver's
+    # Makefile builds via 'obj-$(CONFIG_RTL8188EU)' (line 2056) but only
+    # sets the symbol itself at line 2060 ('export CONFIG_RTL8188EU = m'),
+    # AFTER the := expansion - and the symbol is not in the kernel
+    # .config - so a plain 'make -C $KSRC M=$EUS modules' builds 0
+    # modules (MODPOST 0 modules) and no 8188eu.ko appears. A
+    # command-line variable is set before any Makefile is read, so the
+    # obj- line expands to obj-m. (Attempt 31, 2026-12-10 04:17 IST.)
+    # The symbol is used only in this Makefile, never in .c/.h files.
+    ext_make "$EUS" KCFLAGS="-fno-builtin-wcslen -Wno-parentheses-equality -Wno-enum-conversion -Wno-declaration-after-statement -Wno-unknown-warning-option -Wno-error" CONFIG_RTL8188EU=m
+    cp "$EUS/8188eu.ko" "$RAW/" || die "8188eu.ko missing"
+  else
+    note "rtl8188eus not present in vendor bundle - skipped (see GAPS.md)"
+  fi
+
+  # RTL8188FU - USB adapter driver (source pin UNVERIFIED - see GAPS.md)
+  ext_src rtl8188fu
+  if ext_make "$EXT/rtl8188fu" CONFIG_RTL8188FU=m KCFLAGS="-fno-builtin-wcslen -Wno-error"; then
+    cp "$EXT/rtl8188fu/rtl8188fu.ko" "$RAW/" 2>/dev/null || note "rtl8188fu.ko not produced"
+  else
+    note "rtl8188fu build failed - continuing without it (see GAPS.md)"
+  fi
+
+  # mt76 backport (MT7610U/MT7612U) - from V0lk3n tree (akabul0us/mt76 @6d4d562)
+  # The mt76 Makefile gates every object on CONFIG_MT76_* symbols that
+  # are NOT in the kernel .config, so a plain M= build produces 0
+  # modules and exits 0 (same failure as rtl8188eus, attempt 31;
+  # caught by the 766-diff in attempt 36). Pass the gates on the
+  # command line and fail loudly if a named module is absent.
+  MT76="$VENDOR/mt76"
+  if [ -d "$MT76" ]; then
+    grep -q "linux/kernel.h" "$MT76/agg-rx.c" || sed -i 's|#include <linux/overflow.h>|#include <linux/kernel.h>\n#include <linux/overflow.h>|' "$MT76/agg-rx.c" || true
+    # mt76 usb.c sg_init_marker newer-kernel helper; pristine 4.14 me
+    # nahi (sg_mark_end hai). Proven shim build-stock-baseline.sh se:
+    # usb.c me hi chhota shim (upstream semantics: last entry sg_mark_end).
+    if ! grep -q 'static inline void sg_init_marker' "$MT76/usb.c"; then
+      [ "$(grep -c 'sg_init_marker' "$MT76/usb.c")" -eq 2 ] \
+        || die "mt76 usb.c sg_init_marker use count != 2"
+      grep -q '^#include "dma.h"$' "$MT76/usb.c" \
+        || die "mt76 usb.c dma.h anchor missing"
+      sed -i '/^#include "dma.h"$/a\
+#include <linux/version.h>\
+#include <linux/scatterlist.h>\
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 15, 0)\
+static inline void sg_init_marker(struct scatterlist *sgl,\
+\t\t\t\t  unsigned int nents)\
+{\
+\tsg_mark_end(\&sgl[nents - 1]);\
+}\
+#endif' "$MT76/usb.c"
+    fi
+    [ "$(grep -c 'static inline void sg_init_marker' "$MT76/usb.c")" -eq 1 ] \
+      || die "mt76 sg_init_marker shim insert failed"
+    ext_make "$MT76" CONFIG_MT76_CORE=m CONFIG_MT76_USB=m CONFIG_MT76x0U=m CONFIG_MT76x2_COMMON=m CONFIG_MT76x2U=m
+    for m in mt76 mt76-usb mt76x0 mt76x2-common mt76x2u; do
+      f=$(find "$MT76" -name "$m.ko" | head -1); [ -n "$f" ] && cp "$f" "$RAW/" || die "mt76 module $m.ko missing after build"
+    done
+  fi
+
+  # rtw88 backport (RTL8821CU/8822BU/8822CU/8723DU) - V0lk3n in-tree backport
+  # Same config-gate trap as mt76: every object is gated on
+  # CONFIG_RTW88_* symbols absent from the kernel .config (attempt 36
+  # built 0 modules silently). Pass the gates on the command line and
+  # verify every expected module landed in the raw set.
+  RTW88="$VENDOR/rtw88"
+  if [ -d "$RTW88" ]; then
+    python3 - "$RTW88/main.h" <<'RTWPYEOF' || die "rtw88 static_assert shim failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+if '#define static_assert' not in t:
+    anchor='#include <linux/version.h>'
+    assert t.count(anchor)==1, t.count(anchor)
+    shim=anchor+'\n#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)\n#define static_assert(expr) _Static_assert(expr, #expr)\n#endif'
+    t=t.replace(anchor,shim,1); f.write_text(t)
+assert t.count('#define static_assert')==1
+print('[ext] rtw88 static_assert shim OK')
+RTWPYEOF
+    ext_make "$RTW88" KCFLAGS="-fno-builtin-wcslen -DRX_FLAG_NO_PSDU=0 -DNL80211_SCAN_FLAG_RANDOM_SN=0" \
+      CONFIG_RTW88_CORE=m CONFIG_RTW88_USB=m CONFIG_RTW88_8723X=m CONFIG_RTW88_8723D=m \
+      CONFIG_RTW88_8723DU=m CONFIG_RTW88_8821C=m CONFIG_RTW88_8821CU=m CONFIG_RTW88_8822B=m \
+      CONFIG_RTW88_8822BU=m CONFIG_RTW88_8822C=m CONFIG_RTW88_8822CU=m
+    find "$RTW88" -name "rtw88*.ko" -exec cp {} "$RAW/" \;
+    for m in rtw88_core rtw88_usb rtw88_8723x rtw88_8723d rtw88_8723du rtw88_8821c \
+             rtw88_8821cu rtw88_8822b rtw88_8822bu rtw88_8822c rtw88_8822cu; do
+      [ -f "$RAW/$m.ko" ] || die "rtw88 module $m.ko missing after build"
+    done
+  fi
+
+  # HLCAN + CAN ISO-TP - V0lk3n repos (stage-hw record)
+  ext_src usb-can-2-module
+  ext_make "$EXT/usb-can-2-module" && cp "$EXT/usb-can-2-module/hlcan.ko" "$RAW/" || note "hlcan build failed - continuing"
+  ext_src can-isotp
+  sed -i 's/isotp_sock_no_ioctlcmd/__maybe_unused isotp_sock_no_ioctlcmd/' "$EXT/can-isotp/isotp.c" || true
+  ext_make "$EXT/can-isotp" && cp "$EXT/can-isotp/can-isotp.ko" "$RAW/" || note "can-isotp build failed - continuing"
+
+  # CH341A USB-to-I2C/SPI (+GPIO) - proven in BUILD-11 safe-add phase 6
+  # (local sources: builds/BUILD-11-GADGET-UNIVERSAL/work/safe-add-phase6/).
+  # NOT in the crDroid tree at all; plain obj-m DKMS drivers, no config
+  # gate. i2c-ch341-usb is the allanbian1017 driver extended with GPIO
+  # (gschorcht fork); spi-ch341-usb is the matching SPI driver.
+  ext_src i2c-ch341-usb
+  ext_make "$EXT/i2c-ch341-usb"
+  cp "$EXT/i2c-ch341-usb/i2c-ch341-usb.ko" "$RAW/" || die "i2c-ch341-usb.ko missing after build"
+  ext_src spi-ch341-usb
+  ext_make "$EXT/spi-ch341-usb"
+  cp "$EXT/spi-ch341-usb/spi-ch341-usb.ko" "$RAW/" || die "spi-ch341-usb.ko missing after build"
+  echo "external drivers done: $(find "$RAW" -name '*.ko' | wc -l) modules in raw set"
+else
+  note "external drivers skipped (--skip-ext)"
+fi
+
+# ------------------------------------------------------------ strip + sign
+stage "9 - Strip + sign modules"
+SIGN_FILE="$KOUT/scripts/sign-file"
+[ -x "$SIGN_FILE" ] || die "sign-file not built"
+grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$KOUT/.config" \
+  || die "final .config is not MODULE_SIG_SHA512 - refusing to sign with wrong hash"
+TOTAL_KO=$(ls "$RAW"/*.ko | wc -l); N_KO=0
+for ko in "$RAW"/*.ko; do
+  base=$(basename "$ko"); N_KO=$((N_KO+1))
+  [ $((N_KO % 100)) -eq 0 ] && say "strip + sign: $N_KO/$TOTAL_KO modules"
+  "$GCC_DIR/bin/aarch64-linux-android-strip" --strip-debug "$ko" -o "$MODSTAGE/$base"
+  "$SIGN_FILE" sha512 "$KOUT/certs/signing_key.pem" "$KOUT/certs/signing_key.x509" "$MODSTAGE/$base" \
+    || die "sign-file sha512 failed for $base"
+done
+echo "stripped + signed (sha512, stock F.22 hash): $(ls "$MODSTAGE" | wc -l) modules"
+
+# ------------------------------------------------------------------ firmware
+stage "10 - Firmware collection (bundled, no clone)"
+# All 417 proven firmware files ship inside this package
+# (firmware-bundle.tar.xz, byte-exact proven set). No linux-firmware
+# clone: that clone was ~850 MB and took over an hour on a slow
+# connection while only 417 files were ever used.
+FWDIR="$WORK/firmware-bundle"
+rm -rf "$FWDIR"; mkdir -p "$FWDIR"
+run_live "firmware bundle extract" tar --no-same-owner -xJf "$SCRIPT_DIR/firmware-bundle.tar.xz" -C "$FWDIR"
+echo "firmware bundle extracted: $(find "$FWDIR" -type f | wc -l) files"
+PACK="$WORK/pack-module"
+rm -rf "$PACK"; mkdir -p "$PACK/system/etc/firmware"
+FW_OK=0; FW_MISS=0
+while read -r fw; do
+  [ -z "$fw" ] && continue
+  if [ -f "$FWDIR/$fw" ]; then
+    mkdir -p "$PACK/system/etc/firmware/$(dirname "$fw")"
+    cp "$FWDIR/$fw" "$PACK/system/etc/firmware/$fw"; FW_OK=$((FW_OK+1))
+  else
+    echo "  firmware missing from bundle: $fw" >> "$WORK/firmware-missing.txt"; FW_MISS=$((FW_MISS+1))
+  fi
+done < "$SCRIPT_DIR/firmware-list.txt"
+say "firmware: $FW_OK copied, $FW_MISS missing"
+[ "$FW_MISS" = "0" ] || die "firmware bundle incomplete: $FW_MISS of 417 files missing"
+
+# ----------------------------------------------------------------- packaging
+stage "11 - Package: AnyKernel3 zip + Magisk module zip + boot image"
+# --- AnyKernel3 kernel zip (template from the proven ak3/ set)
+AK3="$WORK/pack-ak3"
+# Use --no-preserve=ownership: ak3-template / pack-skeleton are owned by
+# root (created during assembly), and plain 'cp -a' tries to chown the
+# copies to root, which fails with "Operation not permitted" and kills
+# the script under set -e. Mode/timestamps are still preserved, so the
+# tools/ binaries keep their +x bits. (Attempt 33, 2026-12-10 05:31 IST.)
+rm -rf "$AK3"; cp -a --no-preserve=ownership "$SCRIPT_DIR/ak3-template" "$AK3"
+cp "$RAW/Image" "$AK3/Image"
+# Option B: kernel zip carries the kernel ONLY. No vdlkm/ staging, no
+# vendor mount/copy (F.22 vendor is EROFS read-only). Patched QCACLD
+# goes in the module zip below; gspca_main is a normal manual module.
+[ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm staging present - Option B kernel zip must be kernel only"
+run_live "AnyKernel3 zip packaging" bash -c "cd '$AK3' && zip -r -q -1 '$DIST/BilluHunter-NetHunter-Kernel-hotdog.zip' ."
+echo "AnyKernel3 zip done"
+
+# --- Magisk module zip (proven staging layout: backend + manual + auto links)
+cp -a --no-preserve=ownership "$SCRIPT_DIR/pack-skeleton/." "$PACK/"
+mkdir -p "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
+: > "$PACK/modules.tsv.new"
+while read -r name; do
+  [ -z "$name" ] && continue
+  [ "$name" = "gspca_main.ko" ] && continue # ships as manual module below (no stock vendor copy on F.22)
+  if [ -f "$MODSTAGE/$name" ]; then
+    cp "$MODSTAGE/$name" "$PACK/backend/$name"
+    ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
+    _n="${name%.ko}"; _n="${_n//-/_}"
+    echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
+  fi
+done < "$SCRIPT_DIR/backend-list.txt"
+VENDOR_OVERLAY="$AUDIO_NAMES wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko qca_cld3_wlan.ko"
+for ko in "$MODSTAGE"/*.ko; do
+  name=$(basename "$ko")
+  case " $VENDOR_OVERLAY " in *" $name "*) continue ;; esac # vendor overlay below, not manual-load
+  [ -f "$PACK/backend/$name" ] && continue
+  cp "$ko" "$PACK/modules/manual/$name"
+  _n="${name%.ko}"; _n="${_n//-/_}"
+  echo -e "$_n\tmanual\t$name" >> "$PACK/modules.tsv.new"
+done
+# Option B: patched QCACLD at the vendor overlay path inside the module
+# zip. post-fs-data.sh (pack-skeleton) bind-mounts it over the stock
+# /vendor/lib/modules/qca_cld3_wlan.ko before vendor init insmods it;
+# the overlay path is the fallback if a metamodule mounts system/vendor.
+mkdir -p "$PACK/system/vendor/lib/modules"
+VENDOR_COUNT=0
+for name in $VENDOR_OVERLAY; do
+  [ -s "$MODSTAGE/$name" ] || die "vendor overlay module missing: $name"
+  cp "$MODSTAGE/$name" "$PACK/system/vendor/lib/modules/$name" || die "vendor overlay copy failed: $name"
+  chmod 644 "$PACK/system/vendor/lib/modules/$name"
+  VENDOR_COUNT=$((VENDOR_COUNT+1))
+done
+[ "$VENDOR_COUNT" = 32 ] || die "vendor overlay count $VENDOR_COUNT != 32"
+say "vendor overlay: 32/32 rebuilt modules staged (25 audio =m + 7 non-audio)"
+sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
+mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
+MODCOUNT=$(wc -l < "$PACK/modules.tsv")
+MANUAL_COUNT=$(ls "$PACK/modules/manual"/*.ko | wc -l); AUTO_COUNT=$(ls "$PACK/backend"/*.ko | wc -l)
+python3 - "$PACK/README.txt" "$MODCOUNT" "$MANUAL_COUNT" "$AUTO_COUNT" <<'PYEOF' || die "README count rewrite failed"
+import re,sys
+p,total,manual,auto=sys.argv[1:5]; t=open(p).read()
+t=re.sub(r'A total of \d+ modules', f'A total of {total} modules', t)
+t=re.sub(r'MANUAL \(\d+\)', f'MANUAL ({manual})', t)
+t=re.sub(r'AUTO \(\d+\)', f'AUTO ({auto})', t)
+open(p,'w').write(t); print(f'[pack] README counts total={total} manual={manual} auto={auto}')
+PYEOF
+# deps.tsv regenerated fresh from each .ko modinfo (auto-dependency base)
+python3 - "$MODSTAGE" "$PACK/deps.tsv" "$PACK/modules.tsv" <<'PYEOF'
+import os, re, sys
+stage, out, tsv = sys.argv[1], sys.argv[2], sys.argv[3]
+included=set(l.split('\t')[2].strip() for l in open(tsv) if l.strip())
+rows=[]
+for fn in sorted(os.listdir(stage)):
+    if not fn.endswith('.ko') or fn not in included: continue
+    data=open(os.path.join(stage,fn),'rb').read()
+    m=re.findall(rb'depends=([A-Za-z0-9_,\-]*)\x00', data)
+    deps=m[-1].decode() if m else ''
+    deps=','.join(d.replace('-','_') for d in deps.split(',') if d)
+    rows.append((fn[:-3].replace('-','_'), deps))
+rows.sort()
+with open(out,'w') as f:
+    for n,d in rows: f.write(n+"\t"+d+"\n")
+print("deps.tsv regenerated:", len(rows), "modules")
+PYEOF
+# Packaging asserts: broken symlink / hyphen tsv / deps count / banner / AK3
+for l in "$PACK"/modules/auto/*.ko; do [ -e "$l" ] || die "broken auto symlink: $l -> $(readlink "$l")"; done
+awk -F'\t' '$1 ~ /-/ {bad=1} END {exit bad}' "$PACK/modules.tsv" || die "modules.tsv has hyphen names loader cannot find"
+[ "$(wc -l < "$PACK/deps.tsv")" = "$MODCOUNT" ] || die "deps.tsv count mismatch vs modules"
+[ "$(wc -l < "$PACK/modules.tsv")" = "$MODCOUNT" ] || die "modules.tsv count mismatch vs modules"
+grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK uppercase missing"
+grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE uppercase missing"
+grep -q 'OxygenOS' "$AK3/anykernel.sh" || die "AK3 OxygenOS ROM assert missing"
+# Option B guards: no vendor mount/copy may creep back into the kernel zip.
+if grep -qE 'mount.*vendor|vdlkm|/tmp/vendor_mnt' "$AK3/anykernel.sh"; then
+  die "AK3 vendor mount/copy block present - F.22 vendor is EROFS, Option B is module-zip only"
+fi
+[ ! -e "$AK3/vdlkm" ] || die "AK3 vdlkm staging present - kernel zip must be kernel only"
+grep -q 'BilluHunter NetHunter Kernel' "$AK3/anykernel.sh" || die "kernel banner name missing"
+grep -q 'K E R N E L   M O D U L E S' "$PACK/customize.sh" || die "modules banner name missing"
+if grep -q 'K E R N E L   M O D U L E S' "$AK3/anykernel.sh"; then die "banners not separate"; fi
+# module banner line checked above
+[ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
+grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missing in service.sh"
+grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
+grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
+for name in $VENDOR_OVERLAY; do
+  [ ! -e "$PACK/modules/manual/$name" ] || die "vendor duplicate as manual module: $name"
+  [ ! -e "$PACK/backend/$name" ] || die "vendor duplicate as backend module: $name"
+  [ -f "$PACK/system/vendor/lib/modules/$name" ] || die "vendor overlay missing in zip: $name"
+  python3 - "$PACK/system/vendor/lib/modules/$name" <<'VPYEOF' || die "vendor signature trailer missing: $name"
+import sys
+assert open(sys.argv[1],'rb').read().endswith(b'~Module signature appended~\n')
+VPYEOF
+done
+grep -q 'vendor-modules.log' "$PACK/post-fs-data.sh" || die "vendor post-fs-data load missing"
+grep -q 'vendor-modules-proof' "$PACK/service.sh" || die "vendor service proof missing"
+[ -f "$PACK/post-fs-data.sh" ] || die "post-fs-data.sh missing from module zip - Option B bind would never run"
+grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind-mount missing"
+grep -q 'vendor_file' "$PACK/post-fs-data.sh" || die "post-fs-data SELinux vendor_file chcon missing"
+grep -q 'qcacld-optionb' "$PACK/service.sh" || die "per-boot QCACLD proof missing in service.sh"
+echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 kernel-only + Option B overlay OK"
+sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
+sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22|" "$PACK/module.prop"
+run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."
+echo "Magisk module zip done: $MODCOUNT modules"
+
+say "NetHunter module pack done: $MODCOUNT modules, ek module zip"
+ls -l "$DIST/BilluHunter-NetHunter-Kernel-hotdog.zip" "$DIST/BilluHunter-NetHunter-Modules-hotdog.zip"
+md5sum "$DIST/BilluHunter-NetHunter-Kernel-hotdog.zip" "$DIST/BilluHunter-NetHunter-Modules-hotdog.zip"
 fi
 
 # ---- Pack boot image from F.22 stock base (this repo draft release) ----
@@ -921,7 +1829,7 @@ cp "$WORK/out/Image" "$WORK/ak3-pack/Image"
 ls -l "$WORK/out/stock-kernel.zip"
 
 {
-  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST)"
+  echo "stock-first report (KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON NETHUNTER_ON=$NETHUNTER_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST)"
   echo "stock pin: $STOCK_PIN"
   for f in Image stock-boot.img stock-kernel.zip; do
     echo "$f $(stat -c%s "$WORK/out/$f") bytes md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
@@ -929,4 +1837,4 @@ ls -l "$WORK/out/stock-kernel.zip"
 } | tee "$WORK/out/stock-first-report.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines: $(cat "$WORK/out/error-count.txt")"
-say "stock-first KSU layer build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST)"
+say "stock-first build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON NETHUNTER_ON=$NETHUNTER_ON)"
