@@ -219,6 +219,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q 'NH_BISECT_WEXT="${NH_BISECT_WEXT:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT bisect switch missing"
   grep -q "NH_BISECT_WEXT" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow WEXT bisect env missing"
   grep -q "WEXT bisect duplicate lines removed" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT duplicate-line removal missing"
+  grep -q "HERMES selects CFG80211_WEXT_EXPORT" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT/HERMES selector fix missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1210,9 +1211,20 @@ done
     # "bisect: CFG80211_WEXT still on"). Pehle saari purani lines
     # hatao, phir ek hi not-set line rakho (stock roop).
     sed -i '/^CONFIG_CFG80211_WEXT=/d; /^# CONFIG_CFG80211_WEXT is not set$/d; /^CONFIG_CFG80211_WEXT_EXPORT=/d; /^# CONFIG_CFG80211_WEXT_EXPORT is not set$/d' out/.config
+    # HERMES selects CFG80211_WEXT_EXPORT (drivers/net/wireless/
+    # intersil/orinoco/Kconfig), aur net/wireless/Kconfig me
+    # CFG80211_WEXT ka prompt EXPORT ke saath chhup jata hai aur
+    # default y ho jata hai. Isliye sirf not-set line se WEXT band
+    # nahi hota (run 53181223402: "bisect: CFG80211_WEXT still
+    # on"). Bisect me selector driver HERMES aur uspar nirbhar
+    # ORINOCO_USB bhi band; IPW2200 dusra selector hai par stock/
+    # fragment me pehle se off hai.
+    sed -i '/^CONFIG_HERMES=/d; /^# CONFIG_HERMES is not set$/d; /^CONFIG_ORINOCO_USB=/d; /^# CONFIG_ORINOCO_USB is not set$/d; /^CONFIG_HERMES_CACHE_FW_ON_INIT=/d; /^# CONFIG_HERMES_CACHE_FW_ON_INIT is not set$/d' out/.config
     echo "# CONFIG_CFG80211_WEXT is not set" >> out/.config
     echo "# CONFIG_CFG80211_WEXT_EXPORT is not set" >> out/.config
-    say "BISECT: CFG80211_WEXT OFF (stock roop), baaki NetHunter barkaraar"
+    echo "# CONFIG_HERMES is not set" >> out/.config
+    echo "# CONFIG_ORINOCO_USB is not set" >> out/.config
+    say "BISECT: CFG80211_WEXT OFF (stock roop, HERMES/ORINOCO_USB selector band), baaki NetHunter barkaraar"
   fi
   say "NetHunter fragment merged (175 =y + 633 =m), KSU assert aage"
 fi
@@ -1292,12 +1304,14 @@ if [ "$NETHUNTER_ON" = 1 ]; then
     grep -qE "^${cfg}=(y|m)$" out/.config || die "$cfg missing in NetHunter final config"
   done
   FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
-  while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; if [ "$NH_BISECT_WEXT" = 1 ] && [ "$sym" = CONFIG_CFG80211_WEXT ]; then continue; fi; grep -qE "^${sym}=(y|m)$" out/.config || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
+  while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; if [ "$NH_BISECT_WEXT" = 1 ]; then case "$sym" in CONFIG_CFG80211_WEXT|CONFIG_HERMES|CONFIG_ORINOCO_USB) continue;; esac; fi; grep -qE "^${sym}=(y|m)$" out/.config || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
   say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"
   [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
   if [ "$NH_BISECT_WEXT" = 1 ]; then
     grep -q "^# CONFIG_CFG80211_WEXT is not set" out/.config || die "bisect: CFG80211_WEXT still on"
-    say "BISECT verified: CFG80211_WEXT is not set"
+    if grep -q "^CONFIG_CFG80211_WEXT_EXPORT=y" out/.config; then die "bisect: CFG80211_WEXT_EXPORT still on (selector bacha hai)"; fi
+    grep -q "^# CONFIG_HERMES is not set" out/.config || die "bisect: HERMES selector still on"
+    say "BISECT verified: CFG80211_WEXT is not set, EXPORT/HERMES off"
   fi
   say "NetHunter config verified: fragment pura, tweak batch OFF, KSU/SUSFS =y"
 fi
