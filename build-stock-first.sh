@@ -27,7 +27,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "MODULE_SIG_FORCE is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: MODULE_SIG_FORCE off missing"
   # KSU layer ka saboot: donor pin + config asserts script me hon,
   # aur agle layer wale hisse (NetHunter fragment/ext drivers) na hon.
-  grep -q 'KSUN_COMMIT="58ece0b055ed531f9d4a5ded4a28122e68c41c8a"' "$REPO_DIR/build-stock-first.sh" || die "preflight: ksu donor pin missing"
+  grep -q 'KSUN_COMMIT="cce8928f52163f1f187968b32f622047eb122c6a"' "$REPO_DIR/build-stock-first.sh" || die "preflight: ksu donor pin missing"
   grep -q "CONFIG_KSU=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU assert missing"
   grep -q "CONFIG_KSU_SUSFS=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU_SUSFS assert missing"
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
@@ -94,8 +94,13 @@ say "stock tree ready at $STOCK_PIN (read-only base, no changes)"
 # stock-first branch. Donor: crDroid 17.0 pinned commit (its own
 # in-tree KSU+SUSFS stack for 4.14), read-only fetch. Stock source
 # repo itself is never changed; all edits land in the build tree.
+# Donor pin cce8928 (proven port pin, compile PASS on the
+# other track): the newer 58ece0b pin built but failed early
+# boot twice (run 53061403629, no panic record), so the KSU
+# layer goes back to the proven pin. Same KSU v3.4.2-legacy
+# (33355) + SUSFS v2.4.0 at both pins.
 KSUN_REPO="https://github.com/crdroidandroid/android_kernel_oneplus_sm8150"
-KSUN_COMMIT="58ece0b055ed531f9d4a5ded4a28122e68c41c8a"
+KSUN_COMMIT="cce8928f52163f1f187968b32f622047eb122c6a"
 KSUN_BRANCH="17.0"
 KSUN17="$WORK/ksun17-tree"
 KERNEL_COMMIT="$STOCK_PIN"
