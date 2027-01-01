@@ -66,10 +66,11 @@ jobs:
         with:
           path: ~/nethunter-oxygenos-true-baseline/boot-f22.img.xz
           key: boot-base-f22-86bc59cd3fa15937
-      - name: Build stock-first (stock base + KernelSU only, SUSFS bisect off)
+      - name: Build stock-first (stock base + integration diff, KSU/SUSFS bisect off)
         env:
           GH_TOKEN: ${{ github.token }}
           CCACHE_DIR: /home/runner/nethunter-oxygenos-true-baseline/ccache
+          KSU_ON: "0"
           SUSFS_ON: "0"
         run: bash build-stock-first.sh
       - name: Save ccache
