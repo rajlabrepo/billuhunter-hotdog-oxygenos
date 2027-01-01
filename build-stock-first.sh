@@ -220,6 +220,11 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "NetHunter features layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter layer missing"
   grep -q "nethunter-full.config" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter fragment merge missing"
   grep -q "BilluHunter-NetHunter-Modules-hotdog.zip" "$REPO_DIR/build-stock-first.sh" || die "preflight: module zip pack missing"
+  # utsrelease.txt producer wlan vermagic assert se pehle hona chahiye
+  # (run 53166053930: assert file padhta tha, producer hi nahi tha)
+  UTS_PROD_LINE="$(grep -n 'cp out/include/config/kernel.release "$WORK/out/utsrelease.txt"' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
+  UTS_USE_LINE="$(grep -n 'python3 - "$WORK/out/qca_cld3_wlan.ko" "$WORK/out/utsrelease.txt"' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
+  [ -n "$UTS_PROD_LINE" ] && [ -n "$UTS_USE_LINE" ] && [ "$UTS_PROD_LINE" -lt "$UTS_USE_LINE" ] || die "preflight: utsrelease.txt producer wlan assert se pehle nahi hai"
   grep -q "NETHUNTER_ON" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow NetHunter env missing"
   [ "$(grep -c '=y' "$REPO_DIR/nethunter-full.config")" = 175 ] || die "preflight: fragment =y count drift"
   [ "$(grep -c '=m' "$REPO_DIR/nethunter-full.config")" = 633 ] || die "preflight: fragment =m count drift"
@@ -1305,6 +1310,11 @@ fi
 if command -v ccache >/dev/null 2>&1; then say "ccache stats (is build ke HIT/MISS proof):"; ccache -s || true; fi
 cat out/include/config/kernel.release
 grep -qx '4.14.180-perf+' out/include/config/kernel.release || die "utsrelease is not 4.14.180-perf+"
+# NetHunter pack ka wlan vermagic assert isi file ko padhta hai;
+# producer yahin hai, warna QCACLD compile ke baad FileNotFoundError
+# (run 53166053930: out/utsrelease.txt missing).
+cp out/include/config/kernel.release "$WORK/out/utsrelease.txt" || die "utsrelease.txt write failed"
+grep -qx '4.14.180-perf+' "$WORK/out/utsrelease.txt" || die "utsrelease.txt is not 4.14.180-perf+"
 cp out/arch/arm64/boot/Image "$WORK/out/Image"
 ls -l "$WORK/out/Image"
 md5sum "$WORK/out/Image"
