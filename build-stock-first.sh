@@ -9,6 +9,12 @@
 # signature-hiding KCFLAGS suppressions removed and promoted to
 # errors, so signature mismatches fail at compile, not at boot.
 # The compile error list is the fix list.
+# BISECT 2027-01-01 (Sir order): signature fix alone still early-boot
+# failed (run 53116422079), culprit is a runtime integration hunk.
+# BISECT_EXCLUDE_12=1 drops the integration hunks of the 12 suspect
+# early-boot-path files (listed below), keeping the rest of the
+# integration + full KSU/SUSFS ON. Boot pass = culprit in those 12;
+# boot fail = culprit in the remaining runtime files / script edits.
 # stock base. No NetHunter config, no tweaks, no ext drivers yet -
 # those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
@@ -29,6 +35,12 @@ STOCK_REPO="https://github.com/rajlabrepo/android_kernel_oneplus_sm8150.git"
 # KSU_ON=1 SUSFS_ON=1 = full KSU+SUSFS layer.
 KSU_ON="${KSU_ON:-0}"
 SUSFS_ON="${SUSFS_ON:-0}"
+# 12 suspect early-boot-path runtime files whose integration hunks
+# are dropped when BISECT_EXCLUDE_12=1 (donor 4.14.357 hunks on
+# stock OxygenOS 4.14.180; Sir order: port for OxygenOS, do not
+# lift wholesale). Stock form of these files stays untouched.
+BISECT_EXCLUDE_12="${BISECT_EXCLUDE_12:-0}"
+BISECT_EXCLUDE_FILES="fs/exec.c fs/namei.c fs/open.c fs/read_write.c fs/stat.c fs/namespace.c fs/super.c mm/memory.c security/selinux/avc.c kernel/sys.c kernel/reboot.c drivers/input/input.c"
 
 # PREFLIGHT: seconds me error pakdo, download/compile se pehle.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
@@ -50,6 +62,11 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
   if grep -qE "Wno-(implicit-function-declaration|incompatible-pointer-types|incompatible-function-pointer-types|int-conversion)" "$REPO_DIR/build-stock-first.sh"; then die "preflight: signature suppression wapas aa gaya"; fi
   grep -q "Werror=implicit-function-declaration" "$REPO_DIR/build-stock-first.sh" || die "preflight: signature Werror missing"
+  grep -q 'BISECT_EXCLUDE_12="${BISECT_EXCLUDE_12:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: 12-file bisect switch missing"
+  for f in fs/exec.c fs/namei.c fs/open.c fs/read_write.c fs/stat.c fs/namespace.c fs/super.c mm/memory.c security/selinux/avc.c kernel/sys.c kernel/reboot.c drivers/input/input.c; do
+    grep -q "$f" "$REPO_DIR/build-stock-first.sh" || die "preflight: bisect exclude file missing: $f"
+  done
+  grep -q "BISECT_EXCLUDE_12" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow bisect env missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
@@ -157,10 +174,18 @@ else
   # drivers/input/input.c, fs/read_write.c) that never mentions susfs.
   PORT_FILES="$WORK/port-files.txt"; : > "$PORT_FILES"
   git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" ksun17 > "$WORK/branch-diff-files.txt"
+  if [ "$BISECT_EXCLUDE_12" = 1 ]; then
+    say "BISECT: 12 suspect files ke integration hunks band: $BISECT_EXCLUDE_FILES"
+  fi
   while read -r f; do
     case "$f" in
       drivers/kernelsu/*|fs/susfs.c|include/linux/susfs.h|include/linux/susfs_def.h) continue ;;
     esac
+    if [ "$BISECT_EXCLUDE_12" = 1 ]; then
+      case " $BISECT_EXCLUDE_FILES " in
+        *" $f "*) echo "bisect-excluded integration file: $f"; continue ;;
+      esac
+    fi
     # Do NOT pipe git diff into grep -q: grep exits on first match,
     # git dies with SIGPIPE, and pipefail then reports failure, so a
     # large-diff integration file (fs/namei.c) is silently dropped
@@ -242,6 +267,14 @@ print('port patch hunks: kept %d integration (incl. de-staticised: %s), dropped 
       % (kept, ','.join(sorted(set(destatic))) or 'none', dropped))
 PYEOF
   git -C "$KSRC" apply --whitespace=nowarn "$WORK/port.patch" || die "SuSFS port patch rejected - manual port needed (see GAPS.md)"
+  if [ "$BISECT_EXCLUDE_12" = 1 ]; then
+    for f in $BISECT_EXCLUDE_FILES; do
+      if git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" -- "$f" | grep -qx "$f"; then
+        die "bisect exclude failed: $f integration hunk lag gaya"
+      fi
+    done
+    say "BISECT verified: 12 suspect files stock form me hain, integration hunks nahi lage"
+  fi
 fi
 # Build 3 record: the KernelSU-Next manager must report 3.4.2. The tag
 # label fix applies whether the port was just done or the tree already
@@ -529,7 +562,7 @@ elif [ "$KSU_ON" = 1 ]; then
 fi
 grep '^CONFIG_LOCALVERSION=' out/.config
 cp out/.config "$WORK/out/stock-first.config"
-say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON), HEALTHINFO/MEM_MONITOR/JANK =y"
+say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12), HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
 # ccache: unchanged file dobara compile nahi (Sir ka time-bachao
@@ -657,7 +690,7 @@ cp "$WORK/out/Image" "$WORK/ak3-pack/Image"
 ls -l "$WORK/out/stock-kernel.zip"
 
 {
-  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON)"
+  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12)"
   echo "stock pin: $STOCK_PIN"
   for f in Image stock-boot.img stock-kernel.zip; do
     echo "$f $(stat -c%s "$WORK/out/$f") bytes md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
@@ -665,4 +698,4 @@ ls -l "$WORK/out/stock-kernel.zip"
 } | tee "$WORK/out/stock-first-report.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines: $(cat "$WORK/out/error-count.txt")"
-say "stock-first KSU layer build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON)"
+say "stock-first KSU layer build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12)"
