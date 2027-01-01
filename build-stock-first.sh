@@ -67,6 +67,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
     grep -q "$f" "$REPO_DIR/build-stock-first.sh" || die "preflight: bisect exclude file missing: $f"
   done
   grep -q "BISECT_EXCLUDE_12" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow bisect env missing"
+  grep -q "manual hook pehchan: ksu_handle_sys_reboot stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook pehchan fix missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
@@ -482,6 +483,43 @@ if grep -rq "ksu_handle_execveat" "$KSRC/kernel/oplus_link_stubs.c" 2>/dev/null;
   die "weak KSU stub found in oplus_link_stubs.c - refusing"
 fi
 say "KSU/SUSFS port verified: KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0, no weak stubs"
+# Manual hook pehchan (run 53119712264): donor Kbuild manual-hook
+# mode me sirf kernel/reboot.c me ksu_handle_sys_reboot dhoondhta
+# hai; 12-file bisect ne woh hunk bhi band kar diya, isliye Kbuild
+# "No hooks were defined" par ruk gaya. Bisect me 12 files ke
+# SUSFS/integration hunks band rahenge, lekin ye ek zaroori manual
+# hook stock OxygenOS 4.14.180 form me alag se rakha jata hai:
+# extern declaration + supercall call SYSCALL_DEFINE4(reboot) ke
+# shuru me, CONFIG_KSU guard ke saath. Stock reboot vyavhaar,
+# magic/capability checks aur baaki 11 suspect files untouched.
+# Idempotent: full layer me donor hunk pehle se hai to no-op.
+python3 - "$KSRC/kernel/reboot.c" <<'REBOOTHOOKEOF' || die "manual hook pehchan fix failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'ksu_handle_sys_reboot' not in s:
+    anchor = 'SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,'
+    assert s.count(anchor) == 1, s.count(anchor)
+    decl = ('#ifdef CONFIG_KSU\n'
+            'extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,\n'
+            '\t\t\t\t void __user **arg);\n'
+            '#endif\n\n')
+    s = s.replace(anchor, decl + anchor, 1)
+    body_anchor = '\tint ret = 0;\n\n\t/* We only trust the superuser with rebooting the system. */'
+    assert s.count(body_anchor) == 1, s.count(body_anchor)
+    call = ('\tint ret = 0;\n\n'
+            '#ifdef CONFIG_KSU\n'
+            '\t/* KernelSU and SUSFS multiplex their supercalls over reboot(2) */\n'
+            '\tif (system_state == SYSTEM_RUNNING)\n'
+            '\t\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n'
+            '#endif\n\n'
+            '\t/* We only trust the superuser with rebooting the system. */')
+    s = s.replace(body_anchor, call, 1)
+    open(p, 'w').write(s)
+    print('manual hook pehchan: ksu_handle_sys_reboot stock form me kernel/reboot.c me rakha')
+assert 'extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,' in open(p).read()
+assert 'ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);' in open(p).read()
+print('manual hook pehchan verified in kernel/reboot.c')
+REBOOTHOOKEOF
 
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
