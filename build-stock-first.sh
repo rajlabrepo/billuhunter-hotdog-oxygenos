@@ -15,6 +15,13 @@
 # early-boot-path files (listed below), keeping the rest of the
 # integration + full KSU/SUSFS ON. Boot pass = culprit in those 12;
 # boot fail = culprit in the remaining runtime files / script edits.
+# BISECT RESULT 2027-01-01: 12-file bisect build (run 53123357329)
+# also early-boot failed, so culprit is in the remaining 10 runtime
+# files or the script additional edits. BISECT_EXCLUDE_REST=1 drops
+# those 10 files' integration hunks too; only the necessary
+# hook/helper definitions stay (reboot supercall hook, namespace
+# SUSFS helpers, statfs wrappers). Boot pass = culprit in those 10;
+# boot fail = culprit in script edits / wholesale KSU+SUSFS code.
 # stock base. No NetHunter config, no tweaks, no ext drivers yet -
 # those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
@@ -41,6 +48,10 @@ SUSFS_ON="${SUSFS_ON:-0}"
 # lift wholesale). Stock form of these files stays untouched.
 BISECT_EXCLUDE_12="${BISECT_EXCLUDE_12:-0}"
 BISECT_EXCLUDE_FILES="fs/exec.c fs/namei.c fs/open.c fs/read_write.c fs/stat.c fs/namespace.c fs/super.c mm/memory.c security/selinux/avc.c kernel/sys.c kernel/reboot.c drivers/input/input.c"
+# Remaining 10 runtime integration files (28 total - 3 packaging
+# - 3 build wiring - 12 above), dropped when BISECT_EXCLUDE_REST=1.
+BISECT_EXCLUDE_REST="${BISECT_EXCLUDE_REST:-0}"
+BISECT_EXCLUDE_REST_FILES="block/ioprio.c fs/notify/fdinfo.c fs/proc/base.c fs/proc/cmdline.c fs/proc/fd.c fs/proc/task_mmu.c fs/proc_namespace.c fs/readdir.c fs/statfs.c kernel/kallsyms.c"
 
 # PREFLIGHT: seconds me error pakdo, download/compile se pehle.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
@@ -67,6 +78,12 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
     grep -q "$f" "$REPO_DIR/build-stock-first.sh" || die "preflight: bisect exclude file missing: $f"
   done
   grep -q "BISECT_EXCLUDE_12" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow bisect env missing"
+  grep -q 'BISECT_EXCLUDE_REST="${BISECT_EXCLUDE_REST:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: rest bisect switch missing"
+  for f in block/ioprio.c fs/notify/fdinfo.c fs/proc/base.c fs/proc/cmdline.c fs/proc/fd.c fs/proc/task_mmu.c fs/proc_namespace.c fs/readdir.c fs/statfs.c kernel/kallsyms.c; do
+    grep -q "$f" "$REPO_DIR/build-stock-first.sh" || die "preflight: rest bisect exclude file missing: $f"
+  done
+  grep -q "BISECT_EXCLUDE_REST" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow rest bisect env missing"
+  grep -q "statfs wrapper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: statfs wrapper definitions fix missing"
   grep -q "manual hook pehchan: ksu_handle_sys_reboot stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook pehchan fix missing"
   grep -q "susfs helper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: susfs helper definitions fix missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
@@ -179,6 +196,9 @@ else
   if [ "$BISECT_EXCLUDE_12" = 1 ]; then
     say "BISECT: 12 suspect files ke integration hunks band: $BISECT_EXCLUDE_FILES"
   fi
+  if [ "$BISECT_EXCLUDE_REST" = 1 ]; then
+    say "BISECT: baaki 10 runtime files ke integration hunks band: $BISECT_EXCLUDE_REST_FILES"
+  fi
   while read -r f; do
     case "$f" in
       drivers/kernelsu/*|fs/susfs.c|include/linux/susfs.h|include/linux/susfs_def.h) continue ;;
@@ -186,6 +206,11 @@ else
     if [ "$BISECT_EXCLUDE_12" = 1 ]; then
       case " $BISECT_EXCLUDE_FILES " in
         *" $f "*) echo "bisect-excluded integration file: $f"; continue ;;
+      esac
+    fi
+    if [ "$BISECT_EXCLUDE_REST" = 1 ]; then
+      case " $BISECT_EXCLUDE_REST_FILES " in
+        *" $f "*) echo "bisect-excluded rest integration file: $f"; continue ;;
       esac
     fi
     # Do NOT pipe git diff into grep -q: grep exits on first match,
@@ -276,6 +301,14 @@ PYEOF
       fi
     done
     say "BISECT verified: 12 suspect files stock form me hain, integration hunks nahi lage"
+  fi
+  if [ "$BISECT_EXCLUDE_REST" = 1 ]; then
+    for f in $BISECT_EXCLUDE_REST_FILES; do
+      if git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" -- "$f" | grep -qx "$f"; then
+        die "bisect rest exclude failed: $f integration hunk lag gaya"
+      fi
+    done
+    say "BISECT verified: baaki 10 runtime files stock form me hain, integration hunks nahi lage"
   fi
 fi
 # Build 3 record: the KernelSU-Next manager must report 3.4.2. The tag
@@ -582,6 +615,34 @@ assert 'int susfs_get_non_sus_mnt_id_from_mnt(struct mount *orig_mnt)' in open(p
 assert 'struct vfsmount *susfs_get_non_sus_vfsmnt_from_vfsmnt(struct vfsmount *vfsmnt)' in open(p).read()
 print('susfs helper definitions verified in fs/namespace.c')
 SUSFSHELPEOF
+# Statfs wrapper definitions: fs/susfs.c calls
+# statfs_by_dentry_wrapper()/calculate_f_flags_wrapper(), whose donor
+# definitions live in fs/statfs.c integration hunks. The rest-bisect
+# excludes fs/statfs.c, so keep only these two wrapper definitions in
+# stock OxygenOS 4.14.180 form (stock statfs_by_dentry /
+# calculate_f_flags are file-local there); stock statfs code itself
+# untouched. Guarded, idempotent (full layer already has them).
+python3 - "$KSRC/fs/statfs.c" <<'STATFSWRAPEOF' || die "statfs wrapper definitions fix failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf)' not in s:
+    anchor = 'int vfs_statfs(const struct path *path, struct kstatfs *buf)'
+    assert s.count(anchor) == 1, s.count(anchor)
+    wrappers = ('#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT\n'
+                '/* statfs wrapper definitions stock form: bisect me statfs.c\n'
+                ' * integration hunks band hain, ye do wrapper zaroori hain */\n'
+                'int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf)\n'
+                '{\n\treturn statfs_by_dentry(dentry, buf);\n}\n\n'
+                'int calculate_f_flags_wrapper(struct vfsmount *mnt)\n'
+                '{\n\treturn calculate_f_flags(mnt);\n}\n'
+                '#endif /* CONFIG_KSU_SUSFS_SUS_KSTAT */\n\n')
+    s = s.replace(anchor, wrappers + anchor, 1)
+    open(p, 'w').write(s)
+    print('statfs wrapper definitions stock form me fs/statfs.c me rakhe')
+assert 'int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf)' in open(p).read()
+assert 'int calculate_f_flags_wrapper(struct vfsmount *mnt)' in open(p).read()
+print('statfs wrapper definitions verified in fs/statfs.c')
+STATFSWRAPEOF
 
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
@@ -662,7 +723,7 @@ elif [ "$KSU_ON" = 1 ]; then
 fi
 grep '^CONFIG_LOCALVERSION=' out/.config
 cp out/.config "$WORK/out/stock-first.config"
-say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12), HEALTHINFO/MEM_MONITOR/JANK =y"
+say "config ready: f22-stock.config seed (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST), HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
 # ccache: unchanged file dobara compile nahi (Sir ka time-bachao
@@ -790,7 +851,7 @@ cp "$WORK/out/Image" "$WORK/ak3-pack/Image"
 ls -l "$WORK/out/stock-kernel.zip"
 
 {
-  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12)"
+  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST)"
   echo "stock pin: $STOCK_PIN"
   for f in Image stock-boot.img stock-kernel.zip; do
     echo "$f $(stat -c%s "$WORK/out/$f") bytes md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
@@ -798,4 +859,4 @@ ls -l "$WORK/out/stock-kernel.zip"
 } | tee "$WORK/out/stock-first-report.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines: $(cat "$WORK/out/error-count.txt")"
-say "stock-first KSU layer build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12)"
+say "stock-first KSU layer build PASS (KSU_ON=$KSU_ON SUSFS_ON=$SUSFS_ON BISECT_EXCLUDE_12=$BISECT_EXCLUDE_12 BISECT_EXCLUDE_REST=$BISECT_EXCLUDE_REST)"
