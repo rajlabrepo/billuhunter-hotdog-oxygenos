@@ -94,6 +94,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "manual hook pehchan: ksu_handle_sys_reboot stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook pehchan fix missing"
   grep -q "susfs helper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: susfs helper definitions fix missing"
   grep -q "oplus_root_check hook removed" "$REPO_DIR/build-stock-first.sh" || die "preflight: oplus_root_check hook removal missing"
+  grep -q "committed port overlay" "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port overlay missing"
+  grep -q 'PORT_COMMIT="9465074d24e7946c1c44a974a36aa43f2de395c8"' "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port pin missing"
   grep -q "v3.4.2-legacy" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU v3.4.2-legacy tag fix missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
@@ -303,6 +305,42 @@ print('port patch hunks: kept %d integration (incl. de-staticised: %s), dropped 
       % (kept, ','.join(sorted(set(destatic))) or 'none', dropped))
 PYEOF
   git -C "$KSRC" apply --whitespace=nowarn "$WORK/port.patch" || die "SuSFS port patch rejected - manual port needed (see GAPS.md)"
+  # Committed port overlay (Sir order 2027-01-01, ported tareeka):
+  # dusre Jarvis ka BOOT PASS head 7f7b2db50 GitHub par nahi aaya
+  # (remote nethunter-phase1 HEAD abhi 9465074 hai), aur hamare
+  # config me CONFIG_OPLUS_ROOT_CHECK set hi nahi hai, isliye hook
+  # removal hamare full-layer build (run 53146628918) me functional
+  # no-op tha - culprit keyword-filtered integration hunks hi hain
+  # (donor 4.14.357 drift stock 4.14.180 par). Sabse bada fark:
+  # unka integration committed file-by-file port hai (173 files,
+  # 218 refactor hunks dropped), hamara keyword-filtered patch.
+  # Fix: full layer me unke committed port ki saari files (wholesale
+  # KSU/SUSFS samet) exact overlay karo; keyword patch sirf aadhar
+  # rehta hai, asal integration committed roop me aati hai. Baaki
+  # script edits (objsec/compat/hook removal) idempotent hain.
+  # Bisect switches on hon to overlay nahi lagega, warna bisect
+  # ka matlab khatm ho jayega.
+  PORT_COMMIT="9465074d24e7946c1c44a974a36aa43f2de395c8"
+  if [ "$BISECT_EXCLUDE_12" = 0 ] && [ "$BISECT_EXCLUDE_REST" = 0 ]; then
+    if git -C "$KSRC" cat-file -e "$PORT_COMMIT^{commit}" 2>/dev/null; then
+      say "fetch committed-port CACHE HIT $PORT_COMMIT"
+    else
+      say "fetch committed-port CACHE MISS, fetching nethunter-phase1 pin"
+      timeout 900 git -C "$KSRC" fetch -q --depth=1 origin "$PORT_COMMIT" || die "committed port fetch failed"
+    fi
+    git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" "$PORT_COMMIT" > "$WORK/committed-port-files.txt"
+    say "committed port overlay: $(wc -l < "$WORK/committed-port-files.txt") files from $PORT_COMMIT"
+    cat "$WORK/committed-port-files.txt"
+    [ -s "$WORK/committed-port-files.txt" ] || die "committed port overlay: zero files"
+    # f22-stock.config unki committed config hai; hamari config seed
+    # + asserts proven stock-proof roop me rehte hain, isliye config
+    # overlay se bahar hai. Baaki har file exact committed roop me.
+    grep -vx "f22-stock.config" "$WORK/committed-port-files.txt" > "$WORK/committed-port-overlay.txt" || true
+    git -C "$KSRC" checkout -q "$PORT_COMMIT" -- $(cat "$WORK/committed-port-overlay.txt") || die "committed port overlay checkout failed"
+    say "committed port overlay verified: integration committed file-by-file roop me hai"
+  else
+    say "committed port overlay skipped (bisect switches on hain)"
+  fi
   if [ "$BISECT_EXCLUDE_12" = 1 ]; then
     for f in $BISECT_EXCLUDE_FILES; do
       if git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" -- "$f" | grep -qx "$f"; then
