@@ -46,6 +46,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "CONFIG_KSU is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU off assert missing"
   grep -q "CONFIG_KSU_SUSFS is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS off assert missing"
   grep -q "adb_root susfs_def include unconditional" "$REPO_DIR/build-stock-first.sh" || die "preflight: adb_root SUSFS-off helper fix missing"
+  grep -q "oplus_exec_block declaration restored" "$REPO_DIR/build-stock-first.sh" || die "preflight: oplus_exec_block declaration restore missing"
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
   if grep -qE "Wno-(implicit-function-declaration|incompatible-pointer-types|incompatible-function-pointer-types|int-conversion)" "$REPO_DIR/build-stock-first.sh"; then die "preflight: signature suppression wapas aa gaya"; fi
   grep -q "Werror=implicit-function-declaration" "$REPO_DIR/build-stock-first.sh" || die "preflight: signature Werror missing"
@@ -308,7 +309,27 @@ if 'inotify_mark_user_mask' not in s:
     s = s.replace('extern void inotify_ignored_and_remove_idr', block + 'extern void inotify_ignored_and_remove_idr', 1)
     open(p, 'w').write(s); print('inotify.h inotify_mark_user_mask restored')
 assert 'inotify_mark_user_mask' in open(p).read()
-print('all three dropped definitions verified')
+# 4. fs/exec.c: the KSU hunk removed the stock oplus_exec_block
+#    declaration block, but the donor call-removal hunk carried no
+#    susfs/ksu keyword and was dropped, so the stock call remains
+#    with no declaration (run 53113966300 signature fail-hard:
+#    implicit declaration of oplus_exec_block). Restore the stock
+#    declaration in its exact stock 4.14 form and guards; the
+#    stock call and OPLUS secure-guard behaviour stay untouched.
+p = root + '/fs/exec.c'; s = open(p).read()
+if 'extern int oplus_exec_block(struct file *file);' not in s:
+    assert 'retval = oplus_exec_block(file);' in s
+    anchor = '/*\n * sys_execve() executes a new program.\n */'
+    assert s.count(anchor) == 1
+    decl = ('#ifdef CONFIG_OPLUS_SECURE_GUARD\n'
+            '#if defined(CONFIG_OPLUS_EXECVE_BLOCK) || defined(CONFIG_OPLUS_EXECVE_REPORT)\n'
+            'extern int oplus_exec_block(struct file *file);\n'
+            '#endif /* CONFIG_OPLUS_EXECVE_BLOCK or CONFIG_OPLUS_EXECVE_REPORT */\n'
+            '#endif /* CONFIG_OPLUS_SECURE_GUARD */\n')
+    s = s.replace(anchor, decl + anchor, 1)
+    open(p, 'w').write(s); print('oplus_exec_block declaration restored in fs/exec.c (stock form)')
+assert 'extern int oplus_exec_block(struct file *file);' in open(p).read()
+print('all dropped definitions verified')
 PYEOF2
 # Donor KSU patch reverts vfs_open call to 2-arg form; OOS internal.h
 # declares 3-arg vfs_open(path, file, cred). Restore cred argument.
