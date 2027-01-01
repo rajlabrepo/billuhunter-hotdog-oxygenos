@@ -212,6 +212,11 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q 'PORT_COMMIT="9465074d24e7946c1c44a974a36aa43f2de395c8"' "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port pin missing"
   grep -q "v3.4.2-legacy" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU v3.4.2-legacy tag fix missing"
   grep -q 'NETHUNTER_ON="${NETHUNTER_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter switch missing"
+  # KOUT definition NetHunter source stage se pehle honi chahiye
+  # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
+  KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
+  KOUT_USE_LINE="$(grep -n '^\[ -d "\$KOUT/.thinlto-cache"' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
+  [ -n "$KOUT_DEF_LINE" ] && [ -n "$KOUT_USE_LINE" ] && [ "$KOUT_DEF_LINE" -lt "$KOUT_USE_LINE" ] || die "preflight: KOUT definition use se pehle nahi hai"
   grep -q "NetHunter features layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter layer missing"
   grep -q "nethunter-full.config" "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter fragment merge missing"
   grep -q "BilluHunter-NetHunter-Modules-hotdog.zip" "$REPO_DIR/build-stock-first.sh" || die "preflight: module zip pack missing"
@@ -223,6 +228,10 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
 fi
 
 KSRC="$WORK/kernel-source"
+# KOUT pehle define karo: NetHunter source stage (ThinLTO cache
+# cleanup) ise config/build se pehle use karta hai; der se define
+# hone par set -u me "KOUT: unbound variable" (run 53164643741).
+KOUT="$KSRC/out"
 TOKEN="${GH_TOKEN:-}"
 CLANG_DIR="$WORK/clang-r377782c"
 GCC_DIR="$WORK/aarch64-linux-android-4.9"
