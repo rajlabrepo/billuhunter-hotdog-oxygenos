@@ -349,6 +349,30 @@ grep -q "typedef unsigned __poll_t;" "$KSRC/include/uapi/linux/types.h" || die "
 grep -q "struct __kernel_timespec" "$KSRC/include/uapi/linux/time.h" || die "__kernel_timespec compat failed"
 grep -q "__kernel_time64_t" "$KSRC/include/uapi/asm-generic/posix_types.h" || die "__kernel_time64_t compat failed"
 echo "  compat types verified"
+# Donor KSU selinux code calls selinux_cred()/selinux_inode(), which
+# donor objsec.h defines as static inline LSM-blob helpers. Stock
+# 4.14 objsec.h has no such helpers (pre-blob: cred->security and
+# inode->i_security are the structs directly, see hooks.c), so the
+# calls linked as undefined references (run 53058152854). Add the
+# same helpers in stock 4.14 form; add-on only, stock structs and
+# behaviour unchanged.
+python3 - "$KSRC/security/selinux/include/objsec.h" <<'OBJSECEOF' || die "objsec selinux helpers failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'selinux_cred(const struct cred *cred)' not in s:
+    assert '#endif /* _SELINUX_OBJSEC_H_ */' in s
+    helpers = ('static inline struct task_security_struct *selinux_cred(const struct cred *cred)\n'
+               '{\n\treturn cred->security;\n}\n\n'
+               'static inline struct inode_security_struct *selinux_inode(\n'
+               '\t\t\t\t\t\tconst struct inode *inode)\n'
+               '{\n\treturn inode->i_security;\n}\n\n')
+    s = s.replace('#endif /* _SELINUX_OBJSEC_H_ */',
+                  helpers + '#endif /* _SELINUX_OBJSEC_H_ */', 1)
+    open(p, 'w').write(s); print('objsec.h selinux_cred/selinux_inode helpers added (stock 4.14 form)')
+assert 'selinux_cred(const struct cred *cred)' in open(p).read()
+assert 'selinux_inode(' in open(p).read()
+print('objsec selinux helpers verified')
+OBJSECEOF
 grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" || die "SUSFS v2.4.0 header missing"
 grep -q "v3.4.2" "$KSRC/drivers/kernelsu/Kbuild" || die "KSU v3.4.2 label missing in Kbuild"
 [ -d "$KSRC/drivers/kernelsu" ] || die "drivers/kernelsu missing after port"
