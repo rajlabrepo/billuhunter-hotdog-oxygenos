@@ -81,6 +81,7 @@ jobs:
           BISECT_EXCLUDE_12: "0"
           BISECT_EXCLUDE_REST: "0"
           NETHUNTER_ON: "1"
+          NH_BISECT_WEXT: "1"
         run: bash build-stock-first.sh
       - name: Save vendor audio donor cache
         if: always() && steps.vendor-cache.outputs.cache-hit != 'true'

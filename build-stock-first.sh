@@ -70,6 +70,10 @@ BISECT_EXCLUDE_REST_FILES="block/ioprio.c fs/notify/fdinfo.c fs/proc/base.c fs/p
 # stage-4 fixes + L-AUDIO + ext/vendor/firmware + ek module zip.
 # Tweak batch is layer me nahi hai.
 NETHUNTER_ON="${NETHUNTER_ON:-0}"
+# Wi-Fi bisect (run 53170190026: wlan0 nahi, popup): pehle sirf
+# CFG80211_WEXT band, stock roop. WEXT built-in cfg80211 struct
+# badalta hai, vendor wlan.ko handshake shak yahi hai.
+NH_BISECT_WEXT="${NH_BISECT_WEXT:-0}"
 SCRIPT_DIR="$REPO_DIR"
 stage() { say "=== $* ==="; }
 note() { say "[note] $*"; }
@@ -212,6 +216,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q 'PORT_COMMIT="9465074d24e7946c1c44a974a36aa43f2de395c8"' "$REPO_DIR/build-stock-first.sh" || die "preflight: committed port pin missing"
   grep -q "v3.4.2-legacy" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU v3.4.2-legacy tag fix missing"
   grep -q 'NETHUNTER_ON="${NETHUNTER_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter switch missing"
+  grep -q 'NH_BISECT_WEXT="${NH_BISECT_WEXT:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT bisect switch missing"
+  grep -q "NH_BISECT_WEXT" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow WEXT bisect env missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1196,6 +1202,11 @@ done
   for cfg in CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES; do
     echo "$cfg=y" >> out/.config
   done
+  if [ "$NH_BISECT_WEXT" = 1 ]; then
+    echo "# CONFIG_CFG80211_WEXT is not set" >> out/.config
+    echo "# CONFIG_CFG80211_WEXT_EXPORT is not set" >> out/.config
+    say "BISECT: CFG80211_WEXT OFF (stock roop), baaki NetHunter barkaraar"
+  fi
   say "NetHunter fragment merged (175 =y + 633 =m), KSU assert aage"
 fi
 touch .scmversion out/.scmversion
@@ -1274,9 +1285,13 @@ if [ "$NETHUNTER_ON" = 1 ]; then
     grep -qE "^${cfg}=(y|m)$" out/.config || die "$cfg missing in NetHunter final config"
   done
   FRAG_DROPPED="$WORK/out/fragment-dropped.txt"; : > "$FRAG_DROPPED"
-  while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; grep -qE "^${sym}=(y|m)$" out/.config || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
+  while IFS='=' read -r sym val; do case "$sym" in CONFIG_*) ;; *) continue;; esac; case "$val" in y|m) ;; *) continue;; esac; if [ "$NH_BISECT_WEXT" = 1 ] && [ "$sym" = CONFIG_CFG80211_WEXT ]; then continue; fi; grep -qE "^${sym}=(y|m)$" out/.config || echo "$sym=$val" >> "$FRAG_DROPPED"; done < "$REPO_DIR/nethunter-full.config"
   say "fragment dropped: $(wc -l < "$FRAG_DROPPED")"; cat "$FRAG_DROPPED"
   [ ! -s "$FRAG_DROPPED" ] || die "fragment symbols dropped (see fragment-dropped.txt)"
+  if [ "$NH_BISECT_WEXT" = 1 ]; then
+    grep -q "^# CONFIG_CFG80211_WEXT is not set" out/.config || die "bisect: CFG80211_WEXT still on"
+    say "BISECT verified: CFG80211_WEXT is not set"
+  fi
   say "NetHunter config verified: fragment pura, tweak batch OFF, KSU/SUSFS =y"
 fi
 grep '^CONFIG_LOCALVERSION=' out/.config
