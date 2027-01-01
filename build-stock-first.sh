@@ -38,6 +38,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "CONFIG_KSU=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU assert missing"
   grep -q 'SUSFS_ON="${SUSFS_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS bisect switch missing"
   grep -q "CONFIG_KSU_SUSFS is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS off assert missing"
+  grep -q "adb_root susfs_def include unconditional" "$REPO_DIR/build-stock-first.sh" || die "preflight: adb_root SUSFS-off helper fix missing"
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
@@ -317,6 +318,28 @@ assert 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' in open(p).read()
 assert 'obj-y += susfs.o' not in open(p).read()
 print('susfs.o gate verified')
 PYEOF
+# Donor adb_root.c calls susfs_starts_with()/susfs_ends_with()
+# unconditionally (is_exec_adbd) but includes susfs_def.h only
+# under CONFIG_KSU_SUSFS, where those static inline helpers live.
+# With SUSFS off (bisect) the calls link as undefined references
+# (run 53106498710). Make the include unconditional: the header is
+# self-contained defines + static inline helpers, no SUSFS code
+# compiles (susfs.o stays gated above, config stays off).
+python3 - "$KSRC/drivers/kernelsu/feature/adb_root.c" "$KSRC/include/linux/susfs_def.h" <<'ADBROOTEOF' || die "adb_root susfs_def include fix failed"
+import sys
+p, hdr = sys.argv[1], sys.argv[2]
+s = open(p).read(); h = open(hdr).read()
+assert 'susfs_starts_with(const char *str' in h, "susfs_starts_with helper missing in susfs_def.h"
+assert 'susfs_ends_with(const char *str' in h, "susfs_ends_with helper missing in susfs_def.h"
+assert 'susfs_starts_with(filename' in s and 'susfs_ends_with(filename' in s, "adb_root susfs helper calls missing"
+guarded = '#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif\n'
+if guarded in s:
+    s = s.replace(guarded, '#include <linux/susfs_def.h> /* adb_root susfs_def include unconditional: helpers used with SUSFS off too */\n', 1)
+    open(p, 'w').write(s); print('adb_root.c susfs_def.h include made unconditional')
+assert '#include <linux/susfs_def.h>' in open(p).read()
+assert guarded not in open(p).read()
+print('adb_root susfs_def include verified')
+ADBROOTEOF
 # Compat types KSU event_queue.h needs (__poll_t etc), donor exact, idempotent.
 python3 - "$KSUN17" "$KSRC" <<'COMPATEOF'
 import os, re, sys
