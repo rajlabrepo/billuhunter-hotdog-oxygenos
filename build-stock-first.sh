@@ -68,6 +68,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   done
   grep -q "BISECT_EXCLUDE_12" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow bisect env missing"
   grep -q "manual hook pehchan: ksu_handle_sys_reboot stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook pehchan fix missing"
+  grep -q "susfs helper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: susfs helper definitions fix missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
@@ -520,6 +521,67 @@ assert 'extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cm
 assert 'ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);' in open(p).read()
 print('manual hook pehchan verified in kernel/reboot.c')
 REBOOTHOOKEOF
+# SUSFS helper definitions (run 53122233203): donor definitions of
+# susfs_get_non_sus_mnt_id_from_mnt / susfs_get_non_sus_vfsmnt_from_vfsmnt
+# live at the end of fs/namespace.c, which the 12-file bisect excludes,
+# while callers in fs/susfs.c, fs/statfs.c and fs/proc/fd.c remain, so
+# vmlinux link failed with 2 undefined symbols. Restore only these two
+# definitions in stock OxygenOS 4.14.180 form: they must stay in
+# fs/namespace.c because lock_mount_hash()/real_mount() are file-local
+# there; stock mount code itself untouched. Guarded by
+# CONFIG_KSU_SUSFS, idempotent (full layer already has them = no-op).
+python3 - "$KSRC/fs/namespace.c" <<'SUSFSHELPEOF' || die "susfs helper definitions fix failed"
+import sys
+p = sys.argv[1]; s = open(p).read()
+if 'int susfs_get_non_sus_mnt_id_from_mnt(struct mount *orig_mnt)' not in s:
+    if '#include <linux/susfs_def.h>' not in s:
+        anchor = '#include <linux/sched/task.h>\n'
+        assert s.count(anchor) == 1, s.count(anchor)
+        s = s.replace(anchor, anchor + '#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif\n', 1)
+    helpers = (
+        '\n#ifdef CONFIG_KSU_SUSFS\n'
+        '/* susfs helper definitions stock form: bisect me namespace.c\n'
+        ' * integration hunks band hain, ye do definition zaroori hain */\n'
+        '/* - To retrieve the non sus mnt_id from mount */\n'
+        'int susfs_get_non_sus_mnt_id_from_mnt(struct mount *orig_mnt) {\n'
+        '\tstruct mount *mnt = orig_mnt;\n'
+        '\tint mnt_id;\n\n'
+        '\tif (mnt->mnt_id < DEFAULT_KSU_MNT_ID)\n'
+        '\t\treturn mnt->mnt_id;\n\n'
+        '\tlock_mount_hash();\n'
+        '\tfor (; mnt && mnt->mnt_parent && mnt != mnt->mnt_parent && mnt->mnt_id >= DEFAULT_KSU_MNT_ID; mnt = mnt->mnt_parent) { }\n'
+        '\tmnt_id = mnt->mnt_id;\n'
+        '\tunlock_mount_hash();\n'
+        '\treturn mnt_id;\n'
+        '}\n\n'
+        '/* - To retrieve the non sus vfsmount from vfsmount, takes a reference on &mnt->mnt and mnt->mnt.mnt_root */\n'
+        'struct vfsmount *susfs_get_non_sus_vfsmnt_from_vfsmnt(struct vfsmount *vfsmnt) {\n'
+        '\tstruct mount *mnt = real_mount(vfsmnt);\n\n'
+        '\tif (mnt->mnt_id < DEFAULT_KSU_MNT_ID) {\n'
+        '\t\tmntget(&mnt->mnt);\n'
+        '\t\tdget(mnt->mnt.mnt_root);\n'
+        '\t\treturn &mnt->mnt;\n'
+        '\t}\n\n'
+        '\tlock_mount_hash();\n'
+        '\tfor (; mnt && mnt->mnt_parent && mnt != mnt->mnt_parent && mnt->mnt_id >= DEFAULT_KSU_MNT_ID; mnt = mnt->mnt_parent) { }\n'
+        '\tmntget(&mnt->mnt);\n'
+        '\tif (!mnt->mnt.mnt_root || IS_ERR(mnt->mnt.mnt_root)) {\n'
+        '\t\tmntput(&mnt->mnt);\n'
+        '\t\tunlock_mount_hash();\n'
+        '\t\treturn vfsmnt;\n'
+        '\t}\n'
+        '\tdget(mnt->mnt.mnt_root);\n'
+        '\tunlock_mount_hash();\n'
+        '\treturn &mnt->mnt;\n'
+        '}\n'
+        '#endif // #ifdef CONFIG_KSU_SUSFS\n')
+    s = s.rstrip() + '\n' + helpers
+    open(p, 'w').write(s)
+    print('susfs helper definitions stock form me fs/namespace.c me rakhe')
+assert 'int susfs_get_non_sus_mnt_id_from_mnt(struct mount *orig_mnt)' in open(p).read()
+assert 'struct vfsmount *susfs_get_non_sus_vfsmnt_from_vfsmnt(struct vfsmount *vfsmnt)' in open(p).read()
+print('susfs helper definitions verified in fs/namespace.c')
+SUSFSHELPEOF
 
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
