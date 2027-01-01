@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Stock-first branch (Sir order 2027-01-01): plain stock proof PASS
 # (run 53053498962, phone stable, Wi-Fi 866 Mbps). This layer adds
-# ONLY KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0 on the proven
+# KernelSU-Next v3.4.2-legacy on the proven stock base.
+# BISECT 2027-01-01: SUSFS is OFF (SUSFS_ON=0 below) because both
+# donor pins (58ece0b run 53061403629, cce8928 run 53095080967)
+# early-boot failed with no panic record. KSU-only build tells
+# whether the culprit is SUSFS or KSU core/hooks. Flip SUSFS_ON=1
+# to restore the full KSU+SUSFS layer.
 # stock base. No NetHunter config, no tweaks, no ext drivers yet -
 # those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
@@ -17,6 +22,8 @@ die() { echo "[stock-first] ERROR: $*" >&2; exit 1; }
 
 STOCK_PIN="b9c6018f65b3e89374ad2d9e3027824cd69140da"
 STOCK_REPO="https://github.com/rajlabrepo/android_kernel_oneplus_sm8150.git"
+# Bisect switch: 0 = KernelSU only (SUSFS off), 1 = KSU+SUSFS.
+SUSFS_ON="${SUSFS_ON:-0}"
 
 # PREFLIGHT: seconds me error pakdo, download/compile se pehle.
 if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
@@ -29,13 +36,14 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   # aur agle layer wale hisse (NetHunter fragment/ext drivers) na hon.
   grep -q 'KSUN_COMMIT="cce8928f52163f1f187968b32f622047eb122c6a"' "$REPO_DIR/build-stock-first.sh" || die "preflight: ksu donor pin missing"
   grep -q "CONFIG_KSU=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU assert missing"
-  grep -q "CONFIG_KSU_SUSFS=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: CONFIG_KSU_SUSFS assert missing"
+  grep -q 'SUSFS_ON="${SUSFS_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS bisect switch missing"
+  grep -q "CONFIG_KSU_SUSFS is not set" "$REPO_DIR/build-stock-first.sh" || die "preflight: SUSFS off assert missing"
   grep -q "CONFIG_KSU_MANUAL_HOOK=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook assert missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
   fi
-  say "preflight PASS (syntax, stock pin, stock config, KSU donor pin + config asserts, no next-layer parts)"
+  say "preflight PASS (syntax, stock pin, stock config, KSU donor pin, SUSFS bisect switch, no next-layer parts)"
   exit 0
 fi
 
@@ -404,25 +412,52 @@ for cfg in CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_
   grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
 done
 touch .scmversion out/.scmversion
-# KernelSU/SUSFS layer config (donor defconfig exact + SUSFS
-# sub-options default y in donor Kconfig, set explicit fail-hard).
-for cfg in CONFIG_KSU CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
+# KernelSU layer config. SUSFS_ON=1 sets SUSFS + sub-options =y
+# (donor defconfig exact, explicit fail-hard); SUSFS_ON=0 (bisect)
+# forces every SUSFS symbol off so only KSU core/hooks compile.
+KSU_CFG="CONFIG_KSU CONFIG_KSU_MANUAL_HOOK"
+SUSFS_CFG="CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_ENABLE_LOG CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER"
+for cfg in $KSU_CFG; do
   sed -i "s/^# $cfg is not set$/$cfg=y/" out/.config
   grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
 done
+if [ "$SUSFS_ON" = 1 ]; then
+  for cfg in $SUSFS_CFG; do
+    sed -i "s/^# $cfg is not set$/$cfg=y/" out/.config
+    grep -q "^$cfg=y" out/.config || echo "$cfg=y" >> out/.config
+  done
+else
+  for cfg in $SUSFS_CFG; do
+    sed -i "s/^$cfg=y$/# $cfg is not set/" out/.config
+    grep -q "^# $cfg is not set" out/.config || echo "# $cfg is not set" >> out/.config
+  done
+  say "BISECT: SUSFS OFF (CONFIG_KSU_SUSFS is not set), KernelSU only"
+fi
 export PATH="$CLANG_DIR/bin:$GCC_DIR/bin:$PATH"
 make O=out olddefconfig || die "olddefconfig failed"
 if grep -q '^CONFIG_MODULE_SIG_FORCE=y' out/.config; then die "MODULE_SIG_FORCE came back ON after olddefconfig"; fi
 for cfg in CONFIG_OPLUS_COMMON_SOFT CONFIG_OPLUS_HANS CONFIG_OPLUS_DEVICE_IFNO CONFIG_OPLUS_MOTOR CONFIG_OPLUS_HEALTHINFO CONFIG_OPLUS_MEM_MONITOR CONFIG_OPLUS_JANK_INFO; do
   grep -q "^$cfg=y" out/.config || die "$cfg missing after olddefconfig"
 done
-for cfg in CONFIG_KSU CONFIG_KSU_MANUAL_HOOK CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_SPOOF_UNAME CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_EXT4_FS CONFIG_THREAD_INFO_IN_TASK; do
+for cfg in CONFIG_KSU CONFIG_KSU_MANUAL_HOOK CONFIG_EXT4_FS CONFIG_THREAD_INFO_IN_TASK; do
   grep -q "^$cfg=y" out/.config || die "$cfg missing after olddefconfig (KSU layer fail-hard)"
 done
-say "KSU/SUSFS config =y verified (manual hook, EXT4, THREAD_INFO_IN_TASK)"
+if [ "$SUSFS_ON" = 1 ]; then
+  for cfg in $SUSFS_CFG; do
+    [ "$cfg" = CONFIG_KSU_SUSFS_ENABLE_LOG ] && continue
+    grep -q "^$cfg=y" out/.config || die "$cfg missing after olddefconfig (SUSFS fail-hard)"
+  done
+  say "KSU/SUSFS config =y verified (manual hook, EXT4, THREAD_INFO_IN_TASK)"
+else
+  grep -q "^# CONFIG_KSU_SUSFS is not set" out/.config || die "CONFIG_KSU_SUSFS not off after olddefconfig (bisect fail-hard)"
+  for cfg in $SUSFS_CFG; do
+    if grep -q "^$cfg=y" out/.config; then die "bisect: $cfg still =y after olddefconfig"; fi
+  done
+  say "BISECT config verified: CONFIG_KSU=y, CONFIG_KSU_MANUAL_HOOK=y, CONFIG_KSU_SUSFS is not set"
+fi
 grep '^CONFIG_LOCALVERSION=' out/.config
 cp out/.config "$WORK/out/stock-first.config"
-say "config ready: f22-stock.config seed + KSU/SUSFS =y, HEALTHINFO/MEM_MONITOR/JANK =y"
+say "config ready: f22-stock.config seed + KSU =y (SUSFS_ON=$SUSFS_ON), HEALTHINFO/MEM_MONITOR/JANK =y"
 
 # ---- Build: proven make line (tree-build exact) ----
 # ccache: unchanged file dobara compile nahi (Sir ka time-bachao
@@ -550,7 +585,7 @@ cp "$WORK/out/Image" "$WORK/ak3-pack/Image"
 ls -l "$WORK/out/stock-kernel.zip"
 
 {
-  echo "stock-first report (KSU/SUSFS layer: KernelSU-Next v3.4.2-legacy + SUSFS v2.4.0)"
+  echo "stock-first report (KSU layer bisect: KernelSU-Next v3.4.2-legacy, SUSFS_ON=$SUSFS_ON)"
   echo "stock pin: $STOCK_PIN"
   for f in Image stock-boot.img stock-kernel.zip; do
     echo "$f $(stat -c%s "$WORK/out/$f") bytes md5 $(md5sum "$WORK/out/$f" | cut -d' ' -f1)"
@@ -558,4 +593,4 @@ ls -l "$WORK/out/stock-kernel.zip"
 } | tee "$WORK/out/stock-first-report.txt"
 grep -c "error:" "$LOG" > "$WORK/out/error-count.txt" || true
 say "error lines: $(cat "$WORK/out/error-count.txt")"
-say "stock-first KSU/SUSFS layer build PASS"
+say "stock-first KSU layer build PASS (SUSFS_ON=$SUSFS_ON)"
