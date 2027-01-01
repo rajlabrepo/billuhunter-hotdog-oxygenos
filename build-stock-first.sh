@@ -22,6 +22,13 @@
 # hook/helper definitions stay (reboot supercall hook, namespace
 # SUSFS helpers, statfs wrappers). Boot pass = culprit in those 10;
 # boot fail = culprit in script edits / wholesale KSU+SUSFS code.
+# ROOT CAUSE 2027-01-01 (dusre Jarvis, BOOT PASS proof): stock
+# oplus_root_check hook (arch/arm64/kernel/entry.S, dono syscall
+# entry) fall-through infinite loop karta tha - oplus_root.S label 5
+# oplus_root_reboot stub se return ke baad ret nahi, aage girta tha
+# (34,649 WARN lines, CPU spin). Option A: hook hataya gaya, entry.S
+# me stock syscall-table load wapas. Ab full layer: bisect switches
+# band, saare integration hunks ON, KSU/SUSFS ON.
 # stock base. No NetHunter config, no tweaks, no ext drivers yet -
 # those are the next layers in Sir's order.
 # Stock source: rajlabrepo/android_kernel_oneplus_sm8150, branch
@@ -86,6 +93,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "statfs wrapper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: statfs wrapper definitions fix missing"
   grep -q "manual hook pehchan: ksu_handle_sys_reboot stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: manual hook pehchan fix missing"
   grep -q "susfs helper definitions stock form" "$REPO_DIR/build-stock-first.sh" || die "preflight: susfs helper definitions fix missing"
+  grep -q "oplus_root_check hook removed" "$REPO_DIR/build-stock-first.sh" || die "preflight: oplus_root_check hook removal missing"
+  grep -q "v3.4.2-legacy" "$REPO_DIR/build-stock-first.sh" || die "preflight: KSU v3.4.2-legacy tag fix missing"
   if grep -qE "nethunter-full|ext-drivers|firmware-bundle" "$REPO_DIR/build-stock-first.sh"; then
     [ "$(grep -cE 'nethunter-full|ext-drivers|firmware-bundle' "$REPO_DIR/build-stock-first.sh")" = 2 ] \
       || die "preflight: next-layer hissa KSU layer script me aa gaya"
@@ -315,9 +324,10 @@ fi
 # label fix applies whether the port was just done or the tree already
 # carries it (current crDroid 16.0 already merged the 3.4.2 + SuSFS
 # v2.4.0 stack but still labels the tag v3.4.0-legacy).
-if grep -q "v3.4.0-legacy" "$KSRC/drivers/kernelsu/Kbuild" 2>/dev/null; then
-  sed -i 's/v3\.4\.0-legacy/v3.4.2/' "$KSRC/drivers/kernelsu/Kbuild"
-  echo "KSU_GIT_TAG label fixed to v3.4.2"
+if grep -qE "v3\.4\.[02](-legacy)?" "$KSRC/drivers/kernelsu/Kbuild" 2>/dev/null \
+   && ! grep -q "v3.4.2-legacy" "$KSRC/drivers/kernelsu/Kbuild"; then
+  sed -i -E 's/v3\.4\.[02](-legacy)?/v3.4.2-legacy/' "$KSRC/drivers/kernelsu/Kbuild"
+  echo "KSU_GIT_TAG label fixed to v3.4.2-legacy"
 fi
 grep -m1 "SUSFS_VERSION" "$KSRC/include/linux/susfs.h" || die "SuSFS header missing after port"
 # SuSFS callers in fs/open.c + fs/stat.c need the global definition;
@@ -508,7 +518,7 @@ assert 'selinux_inode(' in open(p).read()
 print('objsec selinux helpers verified')
 OBJSECEOF
 grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" || die "SUSFS v2.4.0 header missing"
-grep -q "v3.4.2" "$KSRC/drivers/kernelsu/Kbuild" || die "KSU v3.4.2 label missing in Kbuild"
+grep -q "v3.4.2-legacy" "$KSRC/drivers/kernelsu/Kbuild" || die "KSU v3.4.2-legacy label missing in Kbuild"
 [ -d "$KSRC/drivers/kernelsu" ] || die "drivers/kernelsu missing after port"
 [ -f "$KSRC/fs/susfs.c" ] || die "fs/susfs.c missing after port"
 # Stub audit: no weak KSU stubs may exist (culprit lesson - execveat
@@ -643,6 +653,28 @@ assert 'int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf)
 assert 'int calculate_f_flags_wrapper(struct vfsmount *mnt)' in open(p).read()
 print('statfs wrapper definitions verified in fs/statfs.c')
 STATFSWRAPEOF
+
+# oplus_root_check hook removed (Option A, dusre Jarvis BOOT PASS
+# proof 2027-01-01): stock entry.S dono syscall entry par
+# CONFIG_OPLUS_ROOT_CHECK ke saath adr x16, oplus_root_check lagata
+# hai; oplus_root.S ka label 5 oplus_root_reboot stub se return ke
+# baad ret nahi karta, fall-through infinite loop / CPU spin hota
+# tha (34,649 WARN lines). Hook hata kar stock syscall-table load
+# (stock #else roop) wapas rakha jata hai, dono jagah. Baaki stock
+# entry vyavhaar untouched. Idempotent + assert.
+python3 - "$KSRC/arch/arm64/kernel/entry.S" <<'ROOTCHECKEOF' || die "oplus_root_check hook removal failed"
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+if 'adr x16, oplus_root_check' in s:
+    pat = re.compile(r'#ifdef CONFIG_OPLUS_ROOT_CHECK\n\tadr x16, oplus_root_check\n#else[ \t]*\n(\tldr\tx16, \[stbl, xscno, lsl #3\][^\n]*\n)#endif /\* CONFIG_OPLUS_ROOT_CHECK \*/')
+    s, n = pat.subn(r'\1', s)
+    assert n == 2, n
+    open(p, 'w').write(s)
+    print('oplus_root_check hook removed from entry.S (2 syscall entries, stock syscall-table load restored)')
+assert 'adr x16, oplus_root_check' not in open(p).read()
+assert open(p).read().count('ldr\tx16, [stbl, xscno, lsl #3]') >= 2
+print('oplus_root_check hook removal verified in entry.S')
+ROOTCHECKEOF
 
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
