@@ -218,6 +218,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q 'NETHUNTER_ON="${NETHUNTER_ON:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: NetHunter switch missing"
   grep -q 'NH_BISECT_WEXT="${NH_BISECT_WEXT:-0}"' "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT bisect switch missing"
   grep -q "NH_BISECT_WEXT" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow WEXT bisect env missing"
+  grep -q "WEXT bisect duplicate lines removed" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT duplicate-line removal missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1203,6 +1204,12 @@ done
     echo "$cfg=y" >> out/.config
   done
   if [ "$NH_BISECT_WEXT" = 1 ]; then
+    # WEXT bisect duplicate lines removed: fragment ki =y line
+    # rehne par olddefconfig duplicate symbol ko wapas =y kar deta
+    # tha (run 53180234127: reassigning CFG80211_WEXT, phir
+    # "bisect: CFG80211_WEXT still on"). Pehle saari purani lines
+    # hatao, phir ek hi not-set line rakho (stock roop).
+    sed -i '/^CONFIG_CFG80211_WEXT=/d; /^# CONFIG_CFG80211_WEXT is not set$/d; /^CONFIG_CFG80211_WEXT_EXPORT=/d; /^# CONFIG_CFG80211_WEXT_EXPORT is not set$/d' out/.config
     echo "# CONFIG_CFG80211_WEXT is not set" >> out/.config
     echo "# CONFIG_CFG80211_WEXT_EXPORT is not set" >> out/.config
     say "BISECT: CFG80211_WEXT OFF (stock roop), baaki NetHunter barkaraar"
