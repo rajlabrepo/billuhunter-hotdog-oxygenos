@@ -229,6 +229,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "CONFIG_QCA_CLD_WLAN=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in config missing"
   grep -q "change_iface monitor bring-up" "$REPO_DIR/build-stock-first.sh" || die "preflight: change_iface patch missing"
   grep -q "endif # STAGING" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD staging Kconfig anchor fix missing"
+  grep -q "qcacld-inc.rsp" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in include response missing (run 53262747448)"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1247,6 +1248,12 @@ t=t.replace(anchor, patch+anchor,1)
 f.write_text(t)
 print('[qcacld] built-in staging + change_iface monitor bring-up OK')
 QCAPYEOF
+# Built-in compile main make me hota hai; alag Route-B make wala
+# proven include response yahan bhi chahiye, warna Kbuild INCS ke
+# bawjud header not found (run 53262747448: wlan_hdd_includes.h).
+find "$KSRC/drivers/staging/qcacld-3.0" "$KSRC/drivers/staging/qca-wifi-host-cmn" "$KSRC/drivers/staging/fw-api" -type d -print0 | while IFS= read -r -d '' d; do printf -- '-I%s\n' "$d"; done > "$WORK/qcacld-inc.rsp"
+[ -s "$WORK/qcacld-inc.rsp" ] || die "qcacld include response missing"
+say "QCACLD built-in include dirs: $(wc -l < "$WORK/qcacld-inc.rsp")"
 say "QCACLD built-in layer staged (monitor + frame injection profile on)"
 
 say "NetHunter source stage done (L-AUDIO, WireGuard, stage-4 fixes, QCACLD built-in)"
@@ -1256,6 +1263,10 @@ fi
 cd "$KSRC" || die "cd KSRC failed"
 export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
 export KCFLAGS="-Wno-unknown-warning-option -Werror=implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Wno-unused-but-set-variable -Werror=int-conversion -Dktime_get_boottime_ns=ktime_get_boot_ns -include $KSRC/include/linux/oplus_baseline_compat.h"
+if [ "$NETHUNTER_ON" = 1 ]; then
+  [ -s "$WORK/qcacld-inc.rsp" ] || die "qcacld-inc.rsp missing before main make"
+  export KCFLAGS="$KCFLAGS @$WORK/qcacld-inc.rsp"
+fi
 mkdir -p out
 cp f22-stock.config out/.config
 sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' out/.config
