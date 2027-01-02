@@ -1619,6 +1619,19 @@ t=t.replace(old, """\tadapter->mon_chan_freq = chandef->chan->center_freq;
 \t\t\t\t\t3000);""",1)
 f.write_text(t)
 
+# Kbuild: rx_monitor.o sirf CONFIG_LITHIUM par link hota tha,
+# isliye asal hdd_enable_monitor_mode/callback kabhi link hi
+# nahi hue. Monitor support par object jodo.
+f=ksrc/'drivers/staging/qcacld-3.0/Kbuild'; t=f.read_text()
+old="""ifeq ($(CONFIG_LITHIUM), y)
+HDD_OBJS += $(HDD_SRC_DIR)/wlan_hdd_rx_monitor.o
+endif"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """ifeq ($(CONFIG_FEATURE_MONITOR_MODE_SUPPORT), y)
+HDD_OBJS += $(HDD_SRC_DIR)/wlan_hdd_rx_monitor.o
+endif""",1)
+f.write_text(t)
+
 # rx_monitor.h: FEATURE_MONITOR_MODE_SUPPORT par asal declaration do.
 # Pehle non-lithium par static inline stub milta tha, isliye
 # hdd_enable_monitor_mode() call no-op tha aur cdp_set_monitor_mode
