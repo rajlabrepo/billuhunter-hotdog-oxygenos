@@ -228,6 +228,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "QCACLD built-in layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in layer missing"
   grep -q "CONFIG_QCA_CLD_WLAN=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in config missing"
   grep -q "change_iface monitor bring-up" "$REPO_DIR/build-stock-first.sh" || die "preflight: change_iface patch missing"
+  grep -q "monitor hang fix: async mode change work" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD monitor hang async fix missing (run 53264152257)"
   grep -q "endif # STAGING" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD staging Kconfig anchor fix missing"
   grep -q "qcacld-inc.rsp" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in include response missing (run 53262747448)"
   # KOUT definition NetHunter source stage se pehle honi chahiye
@@ -1217,30 +1218,51 @@ if 'hdd_driver_mode_change' not in t:
     t+='\nint hdd_driver_mode_change(enum QDF_GLOBAL_MODE mode);\n'
     f.write_text(t)
 f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c'; t=f.read_text()
+# monitor hang fix: async mode change work (run 53264152257).
+# change_iface rtnl_lock + osif_vdev_sync trans ke andar chalta
+# hai; wahin se hdd_driver_mode_change bulane par wo
+# osif_driver_sync_wait_for_ops me khud isi op ka intezaar karta
+# hai aur adapter teardown ko rtnl bhi chahiye - self-deadlock,
+# hungtask + psoc busy loop. Global mode change workqueue me
+# defer karo, rtnl/vdev_sync chhootne ke baad chalega.
+if '#include <linux/workqueue.h>' not in t:
+    t=t.replace('#include <linux/uidgid.h>\n',
+                '#include <linux/uidgid.h>\n#include <linux/workqueue.h>\n',1)
+wanchor='static int __wlan_hdd_cfg80211_change_iface('
+assert t.count(wanchor)==1, t.count(wanchor)
+workdef="""static enum QDF_GLOBAL_MODE hdd_mode_change_target;
+static void hdd_mode_change_workfn(struct work_struct *work)
+{
+	hdd_driver_mode_change(hdd_mode_change_target);
+}
+static DECLARE_WORK(hdd_mode_change_work, hdd_mode_change_workfn);
+
+"""
+t=t.replace(wanchor, workdef+wanchor,1)
 anchor="\tif (adapter->device_mode == QDF_MONITOR_MODE &&\n\t    new_mode == QDF_MONITOR_MODE) {"
 assert t.count(anchor)==1, t.count(anchor)
 patch="""	/* change_iface monitor bring-up (NetHunter): global mode
-	 * change raste se monitor on/off, hidden-vdev injection
-	 * profile ke saath. Root only, framework race guard neeche
-	 * barkaraar hai. */
+	 * change workqueue se async, hidden-vdev injection profile
+	 * ke saath. Root only, framework race guard neeche
+	 * barkaraar hai. Userspace wlan0 dobara aane ka wait kare. */
 	if (new_mode == QDF_MONITOR_MODE &&
 	    adapter->device_mode != QDF_MONITOR_MODE) {
 		if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
 			return -EPERM;
-		errno = hdd_driver_mode_change(QDF_GLOBAL_MONITOR_MODE);
-		if (!errno)
-			ndev->ieee80211_ptr->iftype = type;
+		hdd_mode_change_target = QDF_GLOBAL_MONITOR_MODE;
+		schedule_work(&hdd_mode_change_work);
+		ndev->ieee80211_ptr->iftype = type;
 		hdd_exit();
-		return errno;
+		return 0;
 	}
 	if (adapter->device_mode == QDF_MONITOR_MODE &&
 	    new_mode == QDF_STA_MODE &&
 	    uid_eq(current_euid(), GLOBAL_ROOT_UID)) {
-		errno = hdd_driver_mode_change(QDF_GLOBAL_MISSION_MODE);
-		if (!errno)
-			ndev->ieee80211_ptr->iftype = type;
+		hdd_mode_change_target = QDF_GLOBAL_MISSION_MODE;
+		schedule_work(&hdd_mode_change_work);
+		ndev->ieee80211_ptr->iftype = type;
 		hdd_exit();
-		return errno;
+		return 0;
 	}
 
 """
