@@ -1353,7 +1353,6 @@ void hdd_mode_transition_begin(int target);
 void hdd_mode_transition_end(void);
 int hdd_mode_transition_target_mode(void);
 void hdd_station_ether_restore(struct net_device *dev);
-int hdd_enable_monitor_mode(struct net_device *dev);
 """
     f.write_text(t)
 
@@ -1619,6 +1618,24 @@ t=t.replace(old, """\tadapter->mon_chan_freq = chandef->chan->center_freq;
 \t\t\t\t       &adapter->qdf_monitor_mode_vdev_up_event,
 \t\t\t\t\t3000);""",1)
 f.write_text(t)
+
+# rx_monitor.h: FEATURE_MONITOR_MODE_SUPPORT par asal declaration do.
+# Pehle non-lithium par static inline stub milta tha, isliye
+# hdd_enable_monitor_mode() call no-op tha aur cdp_set_monitor_mode
+# kabhi chala hi nahi.
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.h'; t=f.read_text()
+old="""#if defined(QCA_WIFI_QCA6290) || defined(QCA_WIFI_QCA6390) || \\
+    defined(QCA_WIFI_QCA6490) || defined(QCA_WIFI_QCA6750)"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, old+" || \\\n    defined(FEATURE_MONITOR_MODE_SUPPORT)",1)
+f.write_text(t)
+# cfg80211.c ko declaration chahiye
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c'; t=f.read_text()
+if 'wlan_hdd_rx_monitor.h' not in t:
+    old='#include "wlan_hdd_tx_rx.h"'
+    assert t.count(old)==1, t.count(old)
+    t=t.replace(old, old+'\n#include "wlan_hdd_rx_monitor.h"',1)
+    f.write_text(t)
 
 # rx_monitor vdev_id signed fix (enable + disable)
 f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c'; t=f.read_text()
