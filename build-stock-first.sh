@@ -231,6 +231,9 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "monitor hang fix: async mode change work" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD monitor hang async fix missing (run 53264152257)"
   grep -q "endif # STAGING" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD staging Kconfig anchor fix missing"
   grep -q "qcacld-inc.rsp" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in include response missing (run 53262747448)"
+  grep -q "wifite monitor fix: channel busy flag clear" "$REPO_DIR/build-stock-first.sh" || die "preflight: wifite channel busy fix missing"
+  grep -q "wifite monitor fix: idempotent monitor open" "$REPO_DIR/build-stock-first.sh" || die "preflight: wifite monitor open fix missing"
+  grep -q "wifite monitor fix: data frame injection" "$REPO_DIR/build-stock-first.sh" || die "preflight: wifite data frame fix missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1267,6 +1270,44 @@ patch="""	/* change_iface monitor bring-up (NetHunter): global mode
 
 """
 t=t.replace(anchor, patch+anchor,1)
+# wifite monitor fix: channel busy flag clear on success.
+# set_mon_ch success par monitor_mode_vdev_up_in_progress=true
+# reh jata tha, isliye agli har channel change -EBUSY (-16).
+old="""	adapter->mon_chan_freq = chandef->chan->center_freq;
+	adapter->mon_bandwidth = ch_width;
+"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, old+"\tadapter->monitor_mode_vdev_up_in_progress = false;\n",1)
+f.write_text(t)
+# wifite monitor fix: idempotent monitor open.
+# hcxdumptool/wifite ip link set wlan0 up dobara karta hai;
+# monitor pehle se live ho to enable dobara EINVAL deta tha.
+# Global monitor me open ko idempotent karo, carrier force up.
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c'; t=f.read_text()
+old="""	if (hdd_get_conparam() == QDF_GLOBAL_MONITOR_MODE &&
+	    test_bit(DEVICE_IFACE_OPENED, &adapter->event_flags)) {"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old,"""	if (hdd_get_conparam() == QDF_GLOBAL_MONITOR_MODE &&
+	    adapter->device_mode == QDF_MONITOR_MODE) {
+		set_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);""",1)
+f.write_text(t)
+# wifite monitor fix: data frame injection.
+# Host par non-management drop hatao; data/control frame bhi
+# WMI raw tx path par jayenge, firmware completion proof dega.
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c'; t=f.read_text()
+old="""	frame_type = req->frame_data[0] & 0x0c;
+	if (frame_type != 0x00) {
+		hdd_update_injection_stats(adapter, HDD_INJECTION_STAT_VALIDATION_FAILURES, 1);
+		hdd_inject_warn("Dropping non-management injection frame: fc_type=0x%02x len=%u",
+				frame_type, req->frame_len);
+		return QDF_STATUS_E_NOSUPPORT;
+	}
+"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old,"""	frame_type = req->frame_data[0] & 0x0c;
+	/* data/control frame bhi raw tx path par bhejo (wifite) */
+	(void)frame_type;
+""",1)
 f.write_text(t)
 print('[qcacld] built-in staging + change_iface monitor bring-up OK')
 QCAPYEOF
