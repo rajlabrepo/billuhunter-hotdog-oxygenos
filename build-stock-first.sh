@@ -1230,13 +1230,42 @@ f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c'; t=f.read_t
 # defer karo, rtnl/vdev_sync chhootne ke baad chalega.
 if '#include <linux/workqueue.h>' not in t:
     t=t.replace('#include <linux/uidgid.h>\n',
-                '#include <linux/uidgid.h>\n#include <linux/workqueue.h>\n',1)
+                '#include <linux/uidgid.h>\n#include <linux/workqueue.h>\n#include <linux/rtnetlink.h>\n',1)
 wanchor='static int __wlan_hdd_cfg80211_change_iface('
 assert t.count(wanchor)==1, t.count(wanchor)
 workdef="""static enum QDF_GLOBAL_MODE hdd_mode_change_target;
 static void hdd_mode_change_workfn(struct work_struct *work)
 {
-	hdd_driver_mode_change(hdd_mode_change_target);
+	int ret;
+	struct net_device *dev;
+	struct hdd_adapter *adapter;
+	struct hdd_context *hdd_ctx;
+
+	ret = hdd_driver_mode_change(hdd_mode_change_target);
+	if (!ret) {
+		/* Wifite ip-up race fix: mode change ke baad naye
+		 * wlan0 ko khud up karo, userspace ka turant ip-up
+		 * transition pending me idempotent success pa chuka
+		 * hoga aur duplicate-ignore ho jayega. */
+		rtnl_lock();
+		dev = dev_get_by_name(&init_net, "wlan0");
+		if (dev) {
+			if (!(dev->flags & IFF_UP))
+				dev_open(dev);
+			dev_put(dev);
+		}
+		rtnl_unlock();
+		if (hdd_mode_change_target ==
+		    QDF_GLOBAL_MONITOR_MODE) {
+			hdd_ctx = cds_get_context(QDF_MODULE_ID_HDD);
+			adapter = hdd_ctx ? hdd_get_adapter(hdd_ctx,
+						QDF_MONITOR_MODE) : NULL;
+			if (adapter && !adapter->mon_chan_freq)
+				wlan_hdd_set_mon_chan(adapter, 2412,
+							CH_WIDTH_20MHZ);
+		}
+	}
+	hdd_mode_transition_end();
 }
 static DECLARE_WORK(hdd_mode_change_work, hdd_mode_change_workfn);
 
@@ -1253,6 +1282,7 @@ patch="""	/* change_iface monitor bring-up (NetHunter): global mode
 		if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
 			return -EPERM;
 		hdd_mode_change_target = QDF_GLOBAL_MONITOR_MODE;
+		hdd_mode_transition_begin(QDF_GLOBAL_MONITOR_MODE);
 		schedule_work(&hdd_mode_change_work);
 		ndev->ieee80211_ptr->iftype = type;
 		hdd_exit();
@@ -1262,6 +1292,8 @@ patch="""	/* change_iface monitor bring-up (NetHunter): global mode
 	    new_mode == QDF_STA_MODE &&
 	    uid_eq(current_euid(), GLOBAL_ROOT_UID)) {
 		hdd_mode_change_target = QDF_GLOBAL_MISSION_MODE;
+		hdd_mode_transition_begin(QDF_GLOBAL_MISSION_MODE);
+		hdd_station_ether_restore(ndev);
 		schedule_work(&hdd_mode_change_work);
 		ndev->ieee80211_ptr->iftype = type;
 		hdd_exit();
@@ -1309,6 +1341,322 @@ t=t.replace(old,"""	frame_type = req->frame_data[0] & 0x0c;
 	(void)frame_type;
 """,1)
 f.write_text(t)
+
+# ===== Wifite Build 1 (sahmati 2 Jan 2027) =====
+# Async mode-change race + SME monitor session/channel fix.
+# Synchronous redesign is build me NAHI hai.
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/inc/wlan_hdd_main.h'; t=f.read_text()
+if 'hdd_mode_transition_pending' not in t:
+    t+="""
+bool hdd_mode_transition_pending(void);
+void hdd_mode_transition_begin(int target);
+void hdd_mode_transition_end(void);
+int hdd_mode_transition_target_mode(void);
+void hdd_station_ether_restore(struct net_device *dev);
+"""
+    f.write_text(t)
+
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c'; t=f.read_text()
+if '#include <linux/atomic.h>' not in t:
+    old='#include <linux/rtnetlink.h>'
+    assert t.count(old)==1, t.count(old)
+    t=t.replace(old, old+'\n#include <linux/atomic.h>\n#include <linux/completion.h>',1)
+# transition state + helpers
+old='/**\n * hdd_mon_mode_ether_setup()'
+assert t.count(old)==1, t.count(old)
+helpers="""/* Wifite Build 1: global mode transition state. change_iface
+ * mode change workqueue me defer karta hai aur userspace ko
+ * turant success milta hai; Wifite bina wait ip link up karta
+ * hai. Transition pending me open idempotent success dega,
+ * teardown ke beech girkar -22 nahi. */
+static atomic_t hdd_mode_transition_in_progress = ATOMIC_INIT(0);
+static int hdd_mode_transition_target;
+static DECLARE_COMPLETION(hdd_mode_transition_done);
+
+bool hdd_mode_transition_pending(void)
+{
+\treturn atomic_read(&hdd_mode_transition_in_progress) != 0;
+}
+
+void hdd_mode_transition_begin(int target)
+{
+\thdd_mode_transition_target = target;
+\treinit_completion(&hdd_mode_transition_done);
+\tatomic_set(&hdd_mode_transition_in_progress, 1);
+}
+
+void hdd_mode_transition_end(void)
+{
+\tatomic_set(&hdd_mode_transition_in_progress, 0);
+\tcomplete_all(&hdd_mode_transition_done);
+}
+
+int hdd_mode_transition_target_mode(void)
+{
+\treturn hdd_mode_transition_target;
+}
+
+void hdd_station_ether_restore(struct net_device *dev)
+{
+\t/* Monitor radiotap setup station par wapas ethernet karo:
+\t * header_ops/type/mtu/flags ether_setup se restore. */
+\tether_setup(dev);
+}
+
+"""
+t=t.replace(old, helpers+old,1)
+# __hdd_mon_open transition idempotent + rollback
+old="""\tret = wlan_hdd_validate_context(hdd_ctx);
+\tif (ret)
+\t\treturn ret;
+
+\t/*
+\t * Some Android daemons repeatedly issue ifup while monitor mode is"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tret = wlan_hdd_validate_context(hdd_ctx);
+\tif (ret)
+\t\treturn ret;
+
+\tif (hdd_mode_transition_pending()) {
+\t\tset_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);
+\t\twlan_hdd_netif_queue_control(adapter,
+\t\t\t\t\t     WLAN_START_ALL_NETIF_QUEUE_N_CARRIER,
+\t\t\t\t\t     WLAN_CONTROL_PATH);
+\t\thdd_warn_rl("monitor open during mode transition from %s: idempotent success",
+\t\t\t    current->comm);
+\t\treturn 0;
+\t}
+
+\t/*
+\t * Some Android daemons repeatedly issue ifup while monitor mode is""",1)
+old="""\tret = hdd_set_mon_rx_cb(dev);
+
+\tif (!ret)
+\t\tret = hdd_enable_monitor_mode(dev);
+
+\tif (ret)
+\t\treturn ret;
+"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tret = hdd_set_mon_rx_cb(dev);
+
+\tif (!ret)
+\t\tret = hdd_enable_monitor_mode(dev);
+
+\tif (ret) {
+\t\t/* Partial registration rollback: SME monitor session
+\t\t * aadha reh gaya to agli up duplicate se -22 degi. */
+\t\tsme_delete_mon_session(hdd_ctx->mac_handle,
+\t\t\t\t       adapter->vdev_id);
+\t\tclear_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);
+\t\thdd_err("monitor open failed ret %d, SME session rolled back",
+\t\t\tret);
+\t\treturn ret;
+\t}
+""",1)
+# __hdd_open transition idempotent
+old="""\tret = hdd_trigger_psoc_idle_restart(hdd_ctx);
+\tif (ret) {
+\t\thdd_err("Failed to start WLAN modules return");
+\t\treturn ret;
+\t}
+
+\tif (!test_bit(SME_SESSION_OPENED, &adapter->event_flags)) {
+\t\tret = hdd_start_adapter(adapter);
+\t\tif (ret) {
+\t\t\thdd_err("Failed to start adapter :%d",
+\t\t\t\tadapter->device_mode);
+\t\t\treturn ret;
+\t\t}
+\t}
+
+\tset_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);
+\tif (hdd_conn_is_connected(WLAN_HDD_GET_STATION_CTX_PTR(adapter))) {"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tif (hdd_mode_transition_pending()) {
+\t\tif (hdd_mode_transition_target_mode() !=
+\t\t    QDF_GLOBAL_MONITOR_MODE)
+\t\t\thdd_station_ether_restore(dev);
+\t\tset_bit(DEVICE_IFACE_OPENED, &adapter->event_flags);
+\t\twlan_hdd_netif_queue_control(adapter,
+\t\t\t\t\t     WLAN_START_ALL_NETIF_QUEUE_N_CARRIER,
+\t\t\t\t\t     WLAN_CONTROL_PATH);
+\t\thdd_warn_rl("station open during mode transition from %s: idempotent success",
+\t\t\t    current->comm);
+\t\treturn 0;
+\t}
+
+"""+old,1)
+# wlan_hdd_set_mon_chan: global ya adapter monitor dono allow
+old="""\tif (hdd_get_conparam() != QDF_GLOBAL_MONITOR_MODE) {
+\t\thdd_err("Not supported, device is not in monitor mode");
+\t\treturn -EINVAL;
+\t}"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tif (hdd_get_conparam() != QDF_GLOBAL_MONITOR_MODE &&
+\t    adapter->device_mode != QDF_MONITOR_MODE) {
+\t\thdd_err("Not supported, device is not in monitor mode");
+\t\treturn -EINVAL;
+\t}""",1)
+# ch_info freq set (main.c path)
+old="""\tqdf_mem_zero(&roam_profile, sizeof(roam_profile));
+\troam_profile.ChannelInfo.freq_list = &ch_info->freq;"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tqdf_mem_zero(&roam_profile, sizeof(roam_profile));
+\tch_info->freq = freq;
+\troam_profile.ChannelInfo.freq_list = &ch_info->freq;""",1)
+# serialize + SME session ensure + bounded wait (main.c path)
+old="""\tif (adapter->monitor_mode_vdev_up_in_progress) {
+\t\thdd_err_rl("monitor mode vdev up in progress");
+\t\treturn -EBUSY;
+\t}
+
+\tstatus = qdf_event_reset(&adapter->qdf_monitor_mode_vdev_up_event);
+\tif (QDF_IS_STATUS_ERROR(status)) {
+\t\thdd_err_rl("failed to reinit monitor mode vdev up event");
+\t\treturn qdf_status_to_os_return(status);
+\t}
+\tadapter->monitor_mode_vdev_up_in_progress = true;
+
+\tstatus = sme_roam_channel_change_req(hdd_ctx->mac_handle,"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\t/* Serialize channel changes: pehle wala vdev-up bounded
+\t * wait karo, turant -EBUSY mat do (airodump hopping). */
+\tif (adapter->monitor_mode_vdev_up_in_progress)
+\t\thdd_monitor_mode_vdev_status(adapter);
+\tif (adapter->monitor_mode_vdev_up_in_progress)
+\t\treturn -EBUSY;
+
+\t/* SME monitor session pakka karo, warna PE me session
+\t * nahi milta aur channel change timeout hota hai. */
+\tif (!test_bit(SME_SESSION_OPENED, &adapter->event_flags)) {
+\t\tret = hdd_start_adapter(adapter);
+\t\tif (ret)
+\t\t\treturn ret;
+\t\tret = hdd_set_mon_rx_cb(adapter->dev);
+\t\tif (ret)
+\t\t\treturn ret;
+\t\tret = hdd_enable_monitor_mode(adapter->dev);
+\t\tif (ret)
+\t\t\treturn ret;
+\t}
+
+\tstatus = qdf_event_reset(&adapter->qdf_monitor_mode_vdev_up_event);
+\tif (QDF_IS_STATUS_ERROR(status)) {
+\t\thdd_err_rl("failed to reinit monitor mode vdev up event");
+\t\treturn qdf_status_to_os_return(status);
+\t}
+\tadapter->monitor_mode_vdev_up_in_progress = true;
+
+\tstatus = sme_roam_channel_change_req(hdd_ctx->mac_handle,""",1)
+t=t.replace("""\tstatus = qdf_wait_for_event_completion(
+\t\t\t\t       &adapter->qdf_monitor_mode_vdev_up_event,
+\t\t\t\t\tWLAN_MONITOR_MODE_VDEV_UP_EVT);
+\tif (QDF_IS_STATUS_ERROR(status)) {
+\t\thdd_err_rl("monitor vdev up event time out vdev id: %d",
+\t\t\t    adapter->vdev_id);""",
+"""\tstatus = qdf_wait_for_event_completion(
+\t\t\t\t       &adapter->qdf_monitor_mode_vdev_up_event,
+\t\t\t\t\t3000);
+\tif (QDF_IS_STATUS_ERROR(status)) {
+\t\thdd_err_rl("monitor vdev up event time out vdev id: %d",
+\t\t\t    adapter->vdev_id);""",1)
+f.write_text(t)
+
+# cfg80211 set_mon_ch: ch_info freq, serialize, SME session,
+# mon_chan_freq wait se pehle, bounded wait; change_adapter_mode
+# station ether restore
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c'; t=f.read_text()
+old="""\tmemset(&adapter->session, 0, sizeof(adapter->session));
+\thdd_set_station_ops(netdev);
+"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, old+"""\tif (new_mode != QDF_MONITOR_MODE)
+\t\thdd_station_ether_restore(netdev);
+""",1)
+old="""\tsta_ctx = WLAN_HDD_GET_STATION_CTX_PTR(adapter);
+\tch_info = &sta_ctx->ch_info;
+\troam_profile.ChannelInfo.freq_list = &ch_info->freq;"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tsta_ctx = WLAN_HDD_GET_STATION_CTX_PTR(adapter);
+\tch_info = &sta_ctx->ch_info;
+\tch_info->freq = chandef->chan->center_freq;
+\troam_profile.ChannelInfo.freq_list = &ch_info->freq;""",1)
+old="""\tif (adapter->monitor_mode_vdev_up_in_progress) {
+\t\thdd_err_rl("monitor mode vdev up in progress");
+\t\treturn -EBUSY;
+\t}
+"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tif (adapter->monitor_mode_vdev_up_in_progress)
+\t\thdd_monitor_mode_vdev_status(adapter);
+\tif (adapter->monitor_mode_vdev_up_in_progress)
+\t\treturn -EBUSY;
+
+\tif (!test_bit(SME_SESSION_OPENED, &adapter->event_flags)) {
+\t\tret = hdd_start_adapter(adapter);
+\t\tif (ret)
+\t\t\treturn ret;
+\t\tret = hdd_set_mon_rx_cb(adapter->dev);
+\t\tif (ret)
+\t\t\treturn ret;
+\t\tret = hdd_enable_monitor_mode(adapter->dev);
+\t\tif (ret)
+\t\t\treturn ret;
+\t}
+""",1)
+old="""\t/* block on a completion variable until vdev up success*/
+\tstatus = qdf_wait_for_event_completion(
+\t\t\t\t       &adapter->qdf_monitor_mode_vdev_up_event,
+\t\t\t\t\tWLAN_MONITOR_MODE_VDEV_UP_EVT);"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tadapter->mon_chan_freq = chandef->chan->center_freq;
+\tadapter->mon_bandwidth = ch_width;
+
+\t/* block on a completion variable until vdev up success*/
+\tstatus = qdf_wait_for_event_completion(
+\t\t\t\t       &adapter->qdf_monitor_mode_vdev_up_event,
+\t\t\t\t\t3000);""",1)
+f.write_text(t)
+
+# rx_monitor vdev_id signed fix (enable + disable)
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c'; t=f.read_text()
+old="""\tuint8_t vdev_id;
+\tint ret;"""
+assert t.count(old)==2, t.count(old)
+t=t.replace(old, """\tint vdev_id;
+\tint ret;""")
+old="""\tvdev_id = cdp_get_mon_vdev_from_pdev(soc, OL_TXRX_PDEV_ID);
+\tif (vdev_id < 0)
+\t\treturn -EINVAL;"""
+assert t.count(old)==2, t.count(old)
+t=t.replace(old, """\tvdev_id = cdp_get_mon_vdev_from_pdev(soc, OL_TXRX_PDEV_ID);
+\tif (vdev_id < 0 || vdev_id >= WLAN_UMAC_VDEV_ID_MAX ||
+\t    vdev_id == (uint8_t)(-EINVAL)) {
+\t\thdd_err("invalid monitor vdev id %d", vdev_id);
+\t\treturn -EINVAL;
+\t}""")
+f.write_text(t)
+
+# tx_rx partial registration rollback
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_tx_rx.c'; t=f.read_text()
+old="""\tqdf_status = cdp_peer_register(soc, OL_TXRX_PDEV_ID, &sta_desc);
+\tif (QDF_STATUS_SUCCESS != qdf_status) {
+\t\thdd_err("cdp_peer_register() failed to register. Status= %d [0x%08X]",
+\t\t\tqdf_status, qdf_status);
+\t}"""
+assert t.count(old)==1, t.count(old)
+t=t.replace(old, """\tqdf_status = cdp_peer_register(soc, OL_TXRX_PDEV_ID, &sta_desc);
+\tif (QDF_STATUS_SUCCESS != qdf_status) {
+\t\thdd_err("cdp_peer_register() failed to register. Status= %d [0x%08X]",
+\t\t\tqdf_status, qdf_status);
+\t\t/* Partial registration rollback */
+\t\tsme_delete_mon_session(hdd_ctx->mac_handle,
+\t\t\t\t       adapter->vdev_id);
+\t}""",1)
+f.write_text(t)
+print('[qcacld] Wifite Build 1 transition/session/channel fix OK')
+
 print('[qcacld] built-in staging + change_iface monitor bring-up OK')
 QCAPYEOF
 # Built-in compile main make me hota hai; alag Route-B make wala
