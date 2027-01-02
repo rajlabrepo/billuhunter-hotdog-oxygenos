@@ -228,6 +228,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "QCACLD built-in layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in layer missing"
   grep -q "CONFIG_QCA_CLD_WLAN=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in config missing"
   grep -q "change_iface monitor bring-up" "$REPO_DIR/build-stock-first.sh" || die "preflight: change_iface patch missing"
+  grep -q "endif # STAGING" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD staging Kconfig anchor fix missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1191,8 +1192,11 @@ f.write_text(t)
 # staging Kconfig + Makefile wiring
 f=ksrc/'drivers/staging/Kconfig'; t=f.read_text()
 if 'qcacld-3.0/Kconfig' not in t:
-    assert 'endmenu' in t
-    t=t.replace('endmenu','source "drivers/staging/qcacld-3.0/Kconfig"\n\nendmenu',1)
+    # stock staging Kconfig me endmenu nahi hai; file
+    # 'endif # STAGING' par khatm hoti hai (run 53261980837)
+    anchor='endif # STAGING'
+    assert t.count(anchor)==1, t.count(anchor)
+    t=t.replace(anchor,'source "drivers/staging/qcacld-3.0/Kconfig"\n\n'+anchor,1)
     f.write_text(t)
 f=ksrc/'drivers/staging/Makefile'; t=f.read_text()
 if 'qcacld-3.0/' not in t:
