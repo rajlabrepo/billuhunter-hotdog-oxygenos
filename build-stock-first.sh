@@ -1353,6 +1353,7 @@ void hdd_mode_transition_begin(int target);
 void hdd_mode_transition_end(void);
 int hdd_mode_transition_target_mode(void);
 void hdd_station_ether_restore(struct net_device *dev);
+int hdd_enable_monitor_mode(struct net_device *dev);
 """
     f.write_text(t)
 
