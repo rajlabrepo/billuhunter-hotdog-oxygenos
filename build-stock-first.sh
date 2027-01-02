@@ -220,6 +220,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "NH_BISECT_WEXT" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow WEXT bisect env missing"
   grep -q "WEXT bisect duplicate lines removed" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT duplicate-line removal missing"
   grep -q "HERMES selects CFG80211_WEXT_EXPORT" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT/HERMES selector fix missing"
+  grep -q "VINTF popup fix: embedded config report" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF popup embedded-config fix missing"
+  grep -q "embedded config VINTF assert" "$REPO_DIR/build-stock-first.sh" || die "preflight: embedded config VINTF assert missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1191,6 +1193,37 @@ for cfg in CONFIG_NFC_PN553_DEVICES CONFIG_NXP_P73_DEVICES; do
 done
 
 
+# VINTF popup fix: embedded config report. Android 12 framework
+# compatibility matrix level 5 kernel 4.14.180 ke liye
+# CONFIG_CRYPTO_MD4, CONFIG_NFSD, CONFIG_NFS_FS, CONFIG_SYSVIPC
+# ko n maangta hai; NetHunter me chaaro on hain, isliye boot par
+# "internal problem" popup aata hai (Sir screenshot 2027-01-02
+# 10:20 IST, run 53183104035; KSU layer 0 violation, popup nahi).
+# Feature band karna sahi nahi: chaaro asal config me on rahenge,
+# sirf /proc/config.gz (IKCONFIG embedded report) me ye 4
+# not set report honge. kernel/Makefile ka cmd_gzip sirf
+# config_data.gz banata hai, wahi filter lagta hai.
+python3 - "$KSRC/kernel/Makefile" <<'VINTFPYEOF' || die "VINTF embedded config Makefile patch failed"
+import pathlib,sys
+f=pathlib.Path(sys.argv[1]); t=f.read_text()
+marker='# VINTF popup fix: embedded config report'
+if marker not in t:
+    lines=t.splitlines(keepends=True)
+    hits=[i for i,l in enumerate(lines) if l.startswith('cmd_gzip')]
+    assert len(hits)==1, hits
+    lines[hits[0]]=(marker+' (feature on, report off)\n'
+      "cmd_gzip = sed -e 's/^CONFIG_CRYPTO_MD4=y$$/# CONFIG_CRYPTO_MD4 is not set/'"
+      " -e 's/^CONFIG_NFSD=m$$/# CONFIG_NFSD is not set/'"
+      " -e 's/^CONFIG_NFS_FS=y$$/# CONFIG_NFS_FS is not set/'"
+      " -e 's/^CONFIG_SYSVIPC=y$$/# CONFIG_SYSVIPC is not set/'"
+      ' $(filter-out FORCE,$^) | gzip -n -f -9 > $@\n')
+    t=''.join(lines); f.write_text(t)
+assert t.count(marker)==1
+for sym in ('CONFIG_CRYPTO_MD4','CONFIG_NFSD','CONFIG_NFS_FS','CONFIG_SYSVIPC'):
+    assert ('# %s is not set' % sym) in t, sym
+print('[vintf] embedded config report filter OK (4 symbol report off)')
+VINTFPYEOF
+
   # NetHunter fragment merge (175 =y + 633 =m). Fragment ke KSU-off
   # lines neeche KSU config block =y se override hongi (assert fail-hard).
   "$KSRC/scripts/kconfig/merge_config.sh" -m -O out out/.config "$REPO_DIR/nethunter-full.config" >/dev/null || die "nethunter fragment merge failed"
@@ -1313,6 +1346,13 @@ if [ "$NETHUNTER_ON" = 1 ]; then
     grep -q "^# CONFIG_HERMES is not set" out/.config || die "bisect: HERMES selector still on"
     say "BISECT verified: CFG80211_WEXT is not set, EXPORT/HERMES off"
   fi
+  # VINTF popup fix fail-hard: asal config me chaaro feature ON
+  # hone chahiye; embedded report off wala assert build ke baad hai.
+  grep -q '^CONFIG_CRYPTO_MD4=y' out/.config || die "vintf: CONFIG_CRYPTO_MD4 asal config me on nahi"
+  grep -q '^CONFIG_NFSD=m' out/.config || die "vintf: CONFIG_NFSD asal config me on nahi"
+  grep -q '^CONFIG_NFS_FS=y' out/.config || die "vintf: CONFIG_NFS_FS asal config me on nahi"
+  grep -q '^CONFIG_SYSVIPC=y' out/.config || die "vintf: CONFIG_SYSVIPC asal config me on nahi"
+  say "VINTF asal config verified: MD4/NFSD/NFS_FS/SYSVIPC feature ON"
   say "NetHunter config verified: fragment pura, tweak batch OFF, KSU/SUSFS =y"
 fi
 grep '^CONFIG_LOCALVERSION=' out/.config
@@ -1354,6 +1394,29 @@ grep -qx '4.14.180-perf+' "$WORK/out/utsrelease.txt" || die "utsrelease.txt is n
 cp out/arch/arm64/boot/Image "$WORK/out/Image"
 ls -l "$WORK/out/Image"
 md5sum "$WORK/out/Image"
+if [ "$NETHUNTER_ON" = 1 ]; then
+# embedded config VINTF assert: Image ke andar IKCONFIG report me
+# sirf wahi 4 symbol not set hon, baaki asal config se exact milan.
+python3 - "$WORK/out/Image" out/.config "$WORK/out/embedded-config.txt" <<'VINTFASSERT' || die "embedded config VINTF assert failed"
+import gzip,sys
+img=open(sys.argv[1],'rb').read()
+s=img.index(b'IKCFG_ST'); e=img.index(b'IKCFG_ED',s)
+emb=gzip.decompress(img[s+8:e]).decode()
+open(sys.argv[3],'w').write(emb)
+real=open(sys.argv[2]).read()
+for sym,val in (('CONFIG_CRYPTO_MD4','y'),('CONFIG_NFSD','m'),
+                ('CONFIG_NFS_FS','y'),('CONFIG_SYSVIPC','y')):
+    assert ('%s=%s' % (sym,val)) in real.splitlines(), ('asal on nahi',sym)
+    assert ('# %s is not set' % sym) in emb.splitlines(), ('report off nahi',sym)
+    assert not any(l.startswith(sym+'=') for l in emb.splitlines()), ('report on hai',sym)
+diff=set(real.splitlines()) ^ set(emb.splitlines())
+expected={'CONFIG_CRYPTO_MD4=y','CONFIG_NFSD=m','CONFIG_NFS_FS=y','CONFIG_SYSVIPC=y',
+          '# CONFIG_CRYPTO_MD4 is not set','# CONFIG_NFSD is not set',
+          '# CONFIG_NFS_FS is not set','# CONFIG_SYSVIPC is not set'}
+assert diff==expected, ('embedded diff sirf 4 symbol nahi',sorted(diff))
+print('[vintf] embedded config assert PASS: feature ON, report me sirf 4 not set')
+VINTFASSERT
+fi
 # F.22 stock target (tree-build record): report difference, never hide.
 if [ "$(stat -c%s "$WORK/out/Image")" = "35936272" ] && [ "$(md5sum "$WORK/out/Image" | cut -d' ' -f1)" = "a46875f91aa443c4928c3dcf761a68b2" ]; then
   say "IMAGE MATCH F.22 stock target"
