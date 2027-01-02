@@ -225,6 +225,9 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q 'scripts/Makefile.lib' "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib anchor missing"
   grep -q "Makefile.lib wali cmd_gzip override ko overwrite" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib order fix missing"
   grep -q "Makefile me bare # comment" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF hash escape fix missing"
+  grep -q "QCACLD built-in layer" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in layer missing"
+  grep -q "CONFIG_QCA_CLD_WLAN=y" "$REPO_DIR/build-stock-first.sh" || die "preflight: QCACLD built-in config missing"
+  grep -q "change_iface monitor bring-up" "$REPO_DIR/build-stock-first.sh" || die "preflight: change_iface patch missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -236,7 +239,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   # utsrelease.txt producer wlan vermagic assert se pehle hona chahiye
   # (run 53166053930: assert file padhta tha, producer hi nahi tha)
   UTS_PROD_LINE="$(grep -n 'cp out/include/config/kernel.release "$WORK/out/utsrelease.txt"' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
-  UTS_USE_LINE="$(grep -n 'python3 - "$WORK/out/qca_cld3_wlan.ko" "$WORK/out/utsrelease.txt"' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
+  UTS_USE_LINE="$(grep -n 'QCACLD built-in symbols assert' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
   [ -n "$UTS_PROD_LINE" ] && [ -n "$UTS_USE_LINE" ] && [ "$UTS_PROD_LINE" -lt "$UTS_USE_LINE" ] || die "preflight: utsrelease.txt producer wlan assert se pehle nahi hai"
   grep -q "NETHUNTER_ON" "$REPO_DIR/.github/workflows/stock-first.yml" || die "preflight: workflow NetHunter env missing"
   [ "$(grep -c '=y' "$REPO_DIR/nethunter-full.config")" = 175 ] || die "preflight: fragment =y count drift"
@@ -1154,13 +1157,101 @@ try:
 except OSError: pass
 PYEOF
 
-say "NetHunter source stage done (L-AUDIO, WireGuard, stage-4 fixes)"
+
+# ------------------------------------------------- QCACLD built-in layer
+# Sir order: internal Wi-Fi monitor + frame injection, crDroid wala
+# tareeka OxygenOS hisab se port. F.22 me vendor_dlkm nahi, vendor
+# EROFS read-only, isliye patched driver kernel ke andar built-in
+# (CONFIG_QCA_CLD_WLAN=y); module-zip bind-mount Option B band.
+# Source vendor-drivers bundle ka proven QCACLD (frame injection +
+# monitor profile flags pehle se on), dusre Jarvis zip seedha nahi.
+QCAB="$WORK/qcacld-bundle"; rm -rf "$QCAB"; mkdir -p "$QCAB"
+tar --no-same-owner -xJf "$REPO_DIR/vendor-drivers.tar.xz" -C "$QCAB" || die "qcacld bundle extract failed"
+mkdir -p "$KSRC/drivers/staging/qcacld-3.0" "$KSRC/drivers/staging/qca-wifi-host-cmn"
+cp -a "$QCAB/qcacld-3.0/." "$KSRC/drivers/staging/qcacld-3.0/"
+cp -a "$QCAB/qca-wifi-host-cmn/." "$KSRC/drivers/staging/qca-wifi-host-cmn/"
+[ -d "$KSRC/drivers/staging/fw-api" ] || cp -a "$QCAB/fw-api" "$KSRC/drivers/staging/fw-api"
+mkdir -p "$KSRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$KSRC/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/dfs/inc" "$KSRC/drivers/staging/qca-wifi-host-cmn/umac/regulatory/core/inc"
+grep -q '^CONFIG_FEATURE_FRAME_INJECTION_SUPPORT := y' "$KSRC/drivers/staging/qcacld-3.0/configs/default_defconfig" || die "qcacld frame injection profile off"
+grep -q '^CONFIG_FEATURE_MONITOR_MODE_SUPPORT := y' "$KSRC/drivers/staging/qcacld-3.0/configs/default_defconfig" || die "qcacld monitor profile off"
+[ -s "$KSRC/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_frame_inject.c" ] || die "qcacld frame inject source missing"
+python3 - "$KSRC" <<'QCAPYEOF' || die "QCACLD built-in staging patch failed"
+import pathlib,sys
+ksrc=pathlib.Path(sys.argv[1])
+# Kbuild include fixes (Route-B proven)
+f=ksrc/'drivers/staging/qcacld-3.0/Kbuild'; t=f.read_text()
+anchor='INCS := -I $(srctree)/$(WLAN_ROOT)/inc \\\n'
+assert t.count(anchor)==1, t.count(anchor)
+if '$(HDD_INC)' not in t.split('INCS :=',1)[1].split('\n\n',1)[0]:
+    t=t.replace(anchor, anchor+'\t\t$(HDD_INC) \\\n\t\t$(WMA_INC) \\\n',1)
+bad='-I $(srctree)/$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
+assert t.count(bad)==1, t.count(bad)
+t=t.replace(bad,'$(UMAC_TARGET_GPIO_INC)')
+f.write_text(t)
+# staging Kconfig + Makefile wiring
+f=ksrc/'drivers/staging/Kconfig'; t=f.read_text()
+if 'qcacld-3.0/Kconfig' not in t:
+    assert 'endmenu' in t
+    t=t.replace('endmenu','source "drivers/staging/qcacld-3.0/Kconfig"\n\nendmenu',1)
+    f.write_text(t)
+f=ksrc/'drivers/staging/Makefile'; t=f.read_text()
+if 'qcacld-3.0/' not in t:
+    t+='\nobj-$(CONFIG_QCA_CLD_WLAN) += qcacld-3.0/\n'
+    f.write_text(t)
+# change_iface monitor bring-up: STA/AP->MONITOR aur MONITOR->STA
+# driver ke apne global mode-change raste se (adapter teardown,
+# psoc restart, firmware monitor vdev-up, wakelock sab usi me hai),
+# sirf refusal hatana nahi hai. Mode change function export karo.
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_main.c'; t=f.read_text()
+old='static int hdd_driver_mode_change(enum QDF_GLOBAL_MODE mode)'
+assert t.count(old)==1, t.count(old)
+t=t.replace(old,'int hdd_driver_mode_change(enum QDF_GLOBAL_MODE mode)',1)
+f.write_text(t)
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/inc/wlan_hdd_main.h'; t=f.read_text()
+if 'hdd_driver_mode_change' not in t:
+    t+='\nint hdd_driver_mode_change(enum QDF_GLOBAL_MODE mode);\n'
+    f.write_text(t)
+f=ksrc/'drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c'; t=f.read_text()
+anchor="\tif (adapter->device_mode == QDF_MONITOR_MODE &&\n\t    new_mode == QDF_MONITOR_MODE) {"
+assert t.count(anchor)==1, t.count(anchor)
+patch="""	/* change_iface monitor bring-up (NetHunter): global mode
+	 * change raste se monitor on/off, hidden-vdev injection
+	 * profile ke saath. Root only, framework race guard neeche
+	 * barkaraar hai. */
+	if (new_mode == QDF_MONITOR_MODE &&
+	    adapter->device_mode != QDF_MONITOR_MODE) {
+		if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+			return -EPERM;
+		errno = hdd_driver_mode_change(QDF_GLOBAL_MONITOR_MODE);
+		if (!errno)
+			ndev->ieee80211_ptr->iftype = type;
+		hdd_exit();
+		return errno;
+	}
+	if (adapter->device_mode == QDF_MONITOR_MODE &&
+	    new_mode == QDF_STA_MODE &&
+	    uid_eq(current_euid(), GLOBAL_ROOT_UID)) {
+		errno = hdd_driver_mode_change(QDF_GLOBAL_MISSION_MODE);
+		if (!errno)
+			ndev->ieee80211_ptr->iftype = type;
+		hdd_exit();
+		return errno;
+	}
+
+"""
+t=t.replace(anchor, patch+anchor,1)
+f.write_text(t)
+print('[qcacld] built-in staging + change_iface monitor bring-up OK')
+QCAPYEOF
+say "QCACLD built-in layer staged (monitor + frame injection profile on)"
+
+say "NetHunter source stage done (L-AUDIO, WireGuard, stage-4 fixes, QCACLD built-in)"
 fi
 
 # ---- Configure: proven f22-stock.config seed (tree-build exact) ----
 cd "$KSRC" || die "cd KSRC failed"
 export ARCH=arm64 SUBARCH=arm64 TARGET_PRODUCT=msmnile BRAND_SHOW_FLAG=oneplus
-export KCFLAGS="-Wno-unknown-warning-option -Werror=implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Wno-unused-but-set-variable -Werror=int-conversion -include $KSRC/include/linux/oplus_baseline_compat.h"
+export KCFLAGS="-Wno-unknown-warning-option -Werror=implicit-function-declaration -Wno-strict-prototypes -Wno-array-bounds -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Wno-unused-but-set-variable -Werror=int-conversion -Dktime_get_boottime_ns=ktime_get_boot_ns -include $KSRC/include/linux/oplus_baseline_compat.h"
 mkdir -p out
 cp f22-stock.config out/.config
 sed -i 's/^CONFIG_LOCALVERSION="-perf"$/CONFIG_LOCALVERSION="-perf+"/' out/.config
@@ -1244,6 +1335,8 @@ VINTFPYEOF
   sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' out/.config
   sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' out/.config
   echo "CONFIG_WIREGUARD=y" >> out/.config
+  echo "CONFIG_QCA_CLD_WLAN=y" >> out/.config
+  echo 'CONFIG_QCA_CLD_WLAN_PROFILE="default"' >> out/.config
   for cfg in CONFIG_RC_CORE CONFIG_RC_MAP CONFIG_USB_EHCI_HCD CONFIG_USB_EHCI_PCI CONFIG_VIDEO_IR_I2C CONFIG_HID_QVR; do
     echo "$cfg=y" >> out/.config
   done
@@ -1367,6 +1460,8 @@ if [ "$NETHUNTER_ON" = 1 ]; then
   grep -q '^CONFIG_NFS_FS=y' out/.config || die "vintf: CONFIG_NFS_FS asal config me on nahi"
   grep -q '^CONFIG_SYSVIPC=y' out/.config || die "vintf: CONFIG_SYSVIPC asal config me on nahi"
   say "VINTF asal config verified: MD4/NFSD/NFS_FS/SYSVIPC feature ON"
+  grep -q '^CONFIG_QCA_CLD_WLAN=y' out/.config || die "qcacld built-in config missing after olddefconfig"
+  say "QCACLD built-in config verified: CONFIG_QCA_CLD_WLAN=y"
   say "NetHunter config verified: fragment pura, tweak batch OFF, KSU/SUSFS =y"
 fi
 grep '^CONFIG_LOCALVERSION=' out/.config
@@ -1460,53 +1555,18 @@ grep -q '^CONFIG_MODULE_SIG_SHA512=y' "$KOUT/.config" || die "MODULE_SIG_SHA512 
 VENDOR_BUNDLE="$WORK/vendor-bundle"; rm -rf "$VENDOR_BUNDLE"; mkdir -p "$VENDOR_BUNDLE"
 tar --no-same-owner -xJf "$REPO_DIR/vendor-drivers.tar.xz" -C "$VENDOR_BUNDLE" || die "vendor bundle extract failed"
 [ -d "$VENDOR_BUNDLE/qcacld-3.0" ] || die "qcacld-3.0 missing in bundle"
-NH_SRC="$WORK/kernel-qcacld"; NH_OUT="$WORK/out-qcacld"
-rm -rf "$NH_SRC" "$NH_OUT"; mkdir -p "$NH_SRC" "$NH_OUT"
-tar -C "$KSRC" --exclude=.git --exclude=out -cf - . | tar -C "$NH_SRC" --no-same-owner -xf - || die "qcacld tree copy failed"
-mkdir -p "$NH_SRC/drivers/staging/qcacld-3.0" "$NH_SRC/drivers/staging/qca-wifi-host-cmn"
-cp -a "$VENDOR_BUNDLE/qcacld-3.0/." "$NH_SRC/drivers/staging/qcacld-3.0/"
-cp -a "$VENDOR_BUNDLE/qca-wifi-host-cmn/." "$NH_SRC/drivers/staging/qca-wifi-host-cmn/"
-[ -d "$NH_SRC/drivers/staging/fw-api" ] || cp -a "$VENDOR_BUNDLE/fw-api" "$NH_SRC/drivers/staging/fw-api"
-python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B1PYEOF' || die "qcacld Kbuild INCS fix failed"
-import pathlib,sys
-f=pathlib.Path(sys.argv[1]); t=f.read_text()
-anchor='INCS := -I $(srctree)/$(WLAN_ROOT)/inc \\\n'
-assert t.count(anchor)==1, t.count(anchor)
-if '$(HDD_INC)' not in t.split('INCS :=',1)[1].split('\n\n',1)[0]:
-    t=t.replace(anchor, anchor+'\t\t$(HDD_INC) \\\n\t\t$(WMA_INC) \\\n',1)
-    f.write_text(t)
-print('[batch1] qcacld INCS HDD/WMA OK')
-B1PYEOF
-mkdir -p "$NH_SRC/drivers/staging/qca-wifi-host-cmn/cfg/dispatcher/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/cmn_services/dfs/inc" "$NH_SRC/drivers/staging/qca-wifi-host-cmn/umac/regulatory/core/inc"
-python3 - "$NH_SRC/drivers/staging/qcacld-3.0/Kbuild" <<'B2PYEOF' || die "qcacld Kbuild nested include fix failed"
-import pathlib,sys,re
-f=pathlib.Path(sys.argv[1]); t=f.read_text()
-bad='-I $(srctree)/$(WLAN_COMMON_INC)/$(UMAC_TARGET_GPIO_INC)'
-assert t.count(bad)==1, t.count(bad)
-f.write_text(t.replace(bad,'$(UMAC_TARGET_GPIO_INC)'))
-print('[batch1] qcacld nested include fixed')
-B2PYEOF
-sed -i 's/ --thinlto-cache-dir=\.thinlto-cache//' "$NH_SRC/Makefile"
-cp "$KOUT/.config" "$NH_OUT/.config"
-echo "CONFIG_QCA_CLD_WLAN=m" >> "$NH_OUT/.config"
-cp "$KOUT/Module.symvers" "$NH_OUT/Module.symvers"
-find "$NH_SRC/drivers/staging/qcacld-3.0" "$NH_SRC/drivers/staging/qca-wifi-host-cmn" "$NH_SRC/drivers/staging/fw-api" -type d -print0 | while IFS= read -r -d '' d; do printf -- '-I%s\n' "$d"; done > "$WORK/qcacld-inc.rsp"
-[ -s "$WORK/qcacld-inc.rsp" ] || die "qcacld include response missing"
-make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn MODNAME=wlan WLAN_PROFILE=default KCFLAGS="-Wno-error -Dktime_get_boottime_ns=ktime_get_boot_ns @$WORK/qcacld-inc.rsp -I$NH_SRC/drivers/staging/qcacld-3.0/core/hdd/src" prepare scripts || die "qcacld prepare failed"
-make -C "$NH_SRC" O="$NH_OUT" ARCH=arm64 CC="$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="$GCC_DIR/bin/aarch64-linux-android-" -j"$(nproc)" CONFIG_QCA_CLD_WLAN=m CONFIG_QCA_CLD_WLAN_PROFILE=default WLAN_ROOT=drivers/staging/qcacld-3.0 WLAN_COMMON_ROOT=../qca-wifi-host-cmn MODNAME=wlan WLAN_PROFILE=default KCFLAGS="-Wno-error -Dktime_get_boottime_ns=ktime_get_boot_ns @$WORK/qcacld-inc.rsp -I$NH_SRC/drivers/staging/qcacld-3.0/core/hdd/src" M=drivers/staging/qcacld-3.0 modules || die "qcacld wlan.ko compile failed"
-[ -s "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" ] || die "wlan.ko missing after compile"
-cp "$NH_OUT/drivers/staging/qcacld-3.0/wlan.ko" "$WORK/out/qca_cld3_wlan.ko"
-"$GCC_DIR/bin/aarch64-linux-android-strip" --strip-debug "$WORK/out/qca_cld3_wlan.ko" || die "wlan strip failed"
-"$KOUT/scripts/sign-file" sha512 "$KOUT/certs/signing_key.pem" "$KOUT/certs/signing_key.x509" "$WORK/out/qca_cld3_wlan.ko" || die "wlan sign failed"
-python3 - "$WORK/out/qca_cld3_wlan.ko" "$WORK/out/utsrelease.txt" <<'B1PYEOF' || die "wlan signature/vermagic assert failed"
-import sys
-data=open(sys.argv[1],'rb').read(); rel=open(sys.argv[2]).read().strip()
-assert data.endswith(b'~Module signature appended~\n'), "signature trailer missing"
-assert rel.encode() in data, "vermagic release not in wlan.ko"
-print("[batch1] wlan.ko signed, vermagic OK, bytes", len(data))
-B1PYEOF
-say "Batch1 signed Route-B wlan.ko done: $(stat -c%s "$WORK/out/qca_cld3_wlan.ko") bytes md5 $(md5sum "$WORK/out/qca_cld3_wlan.ko"|cut -d' ' -f1)"
+# QCACLD built-in hai: alag wlan.ko compile nahi, duplicate driver
+# pack nahi hoga. Symbols Image me assert hote hain (neeche).
+say "QCACLD built-in: Route-B wlan.ko compile skipped, koi duplicate .ko nahi"
 strings "$WORK/out/Image" | grep -m1 "Linux version" || true
+# QCACLD built-in symbols assert: driver Image ke andar hai proof
+python3 - "$WORK/out/Image" <<'QCASYMEOF' || die "QCACLD built-in symbols assert failed"
+import sys
+img=open(sys.argv[1],'rb').read()
+for sym in (b'hdd_driver_mode_change', b'wlan_hdd_cfg80211_change_iface'):
+    assert sym in img, sym
+print('[qcacld] built-in symbols in Image OK')
+QCASYMEOF
 
 MAKEARGS=(ARCH=arm64 "CC=$CC_USE" CLANG_TRIPLE=aarch64-linux-gnu- "CROSS_COMPILE=$GCC_DIR/bin/aarch64-linux-android-")
 DUPKO=$(find "$KOUT" -name '*.ko' -printf '%f\n' | sort | uniq -d)
@@ -1523,7 +1583,6 @@ done
 AUDIO_NAMES="audio_adsp_loader.ko audio_apr.ko audio_extend.ko audio_hdmi.ko audio_machine_msmnile.ko audio_max98937.ko audio_mbhc.ko audio_native.ko audio_pinctrl_wcd.ko audio_platform.ko audio_q6.ko audio_q6_notifier.ko audio_q6_pdr.ko audio_stub.ko audio_swr.ko audio_swr_ctrl.ko audio_tfa9894.ko audio_usf.ko audio_wcd934x.ko audio_wcd9360.ko audio_wcd9xxx.ko audio_wcd_core.ko audio_wcd_spi.ko audio_wglink.ko audio_wsa881x.ko"
 for name in $AUDIO_NAMES; do [ -s "$RAW/$name" ] || die "audio module missing after rename: $name"; done
 say "audio modules renamed stock names: 25/25"
-cp "$WORK/out/qca_cld3_wlan.ko" "$RAW/qca_cld3_wlan.ko"
 cp "$WORK/out/Image" "$RAW/Image"
 say "raw modules before ext: $(ls "$RAW"/*.ko | wc -l)"
 SKIP_EXT=0
@@ -1772,7 +1831,7 @@ while read -r name; do
     echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
   fi
 done < "$SCRIPT_DIR/backend-list.txt"
-VENDOR_OVERLAY="$AUDIO_NAMES wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko qca_cld3_wlan.ko"
+VENDOR_OVERLAY="$AUDIO_NAMES wil6210.ko msm_11ad_proxy.ko mpq-adapter.ko mpq-dmx-hw-plugin.ko tspp.ko rdbg.ko"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
   case " $VENDOR_OVERLAY " in *" $name "*) continue ;; esac # vendor overlay below, not manual-load
@@ -1793,8 +1852,8 @@ for name in $VENDOR_OVERLAY; do
   chmod 644 "$PACK/system/vendor/lib/modules/$name"
   VENDOR_COUNT=$((VENDOR_COUNT+1))
 done
-[ "$VENDOR_COUNT" = 32 ] || die "vendor overlay count $VENDOR_COUNT != 32"
-say "vendor overlay: 32/32 rebuilt modules staged (25 audio =m + 7 non-audio)"
+[ "$VENDOR_COUNT" = 31 ] || die "vendor overlay count $VENDOR_COUNT != 31"
+say "vendor overlay: 31/31 rebuilt modules staged (25 audio =m + 6 non-audio, QCACLD built-in)"
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(wc -l < "$PACK/modules.tsv")
@@ -1860,7 +1919,7 @@ grep -q 'vendor-modules-proof' "$PACK/service.sh" || die "vendor service proof m
 [ -f "$PACK/post-fs-data.sh" ] || die "post-fs-data.sh missing from module zip - Option B bind would never run"
 grep -q 'mount -o bind' "$PACK/post-fs-data.sh" || die "post-fs-data bind-mount missing"
 grep -q 'vendor_file' "$PACK/post-fs-data.sh" || die "post-fs-data SELinux vendor_file chcon missing"
-grep -q 'qcacld-optionb' "$PACK/service.sh" || die "per-boot QCACLD proof missing in service.sh"
+# QCACLD built-in: Option B bind-mount proof ab nahi chahiye
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 kernel-only + Option B overlay OK"
 sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
 sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) OxygenOS 12.1 F.22|" "$PACK/module.prop"
