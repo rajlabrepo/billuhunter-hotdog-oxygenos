@@ -222,7 +222,8 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "HERMES selects CFG80211_WEXT_EXPORT" "$REPO_DIR/build-stock-first.sh" || die "preflight: WEXT/HERMES selector fix missing"
   grep -q "VINTF popup fix: embedded config report" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF popup embedded-config fix missing"
   grep -q "embedded config VINTF assert" "$REPO_DIR/build-stock-first.sh" || die "preflight: embedded config VINTF assert missing"
-  grep -q "targets += config_data.gz" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF cmd_gzip override anchor missing"
+  grep -q 'scripts/Makefile.lib' "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib anchor missing"
+  grep -q "Makefile.lib wali cmd_gzip override ko overwrite" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib order fix missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1202,26 +1203,30 @@ done
 # 10:20 IST, run 53183104035; KSU layer 0 violation, popup nahi).
 # Feature band karna sahi nahi: chaaro asal config me on rahenge,
 # sirf /proc/config.gz (IKCONFIG embedded report) me ye 4
-# not set report honge. cmd_gzip scripts/Makefile.lib me hai,
-# kernel/Makefile me nahi (run 53252479580: hits [] AssertionError).
-# Isliye kernel/Makefile me config_data.gz rule se pehle cmd_gzip
-# override lagta hai; subdir make me ye lib wali definition ko
-# badal deta hai, filter sirf embedded report par lagta hai.
-python3 - "$KSRC/kernel/Makefile" <<'VINTFPYEOF' || die "VINTF embedded config Makefile patch failed"
+# not set report honge. cmd_gzip scripts/Makefile.lib me hai.
+# kernel/Makefile me override kaam nahi karta: Makefile.build
+# pehle subdir Makefile, phir Makefile.lib include karta hai, isliye
+# lib wali cmd_gzip override ko overwrite kar deti hai
+# (run 53253333674: embedded report me MD4 on hi raha).
+# Isliye filter seedha scripts/Makefile.lib ke cmd_gzip par lagta
+# hai; cmd_gzip sirf config_data.gz ke liye use hota hai, filter
+# sirf embedded report par lagega, asal config on rahegi.
+python3 - "$KSRC/scripts/Makefile.lib" <<'VINTFPYEOF' || die "VINTF embedded config Makefile patch failed"
 import pathlib,sys
 f=pathlib.Path(sys.argv[1]); t=f.read_text()
 marker='# VINTF popup fix: embedded config report'
 if marker not in t:
-    lines=t.splitlines(keepends=True)
-    hits=[i for i,l in enumerate(lines) if l.rstrip('\n')=='targets += config_data.gz']
-    assert len(hits)==1, hits
-    lines.insert(hits[0], marker+' (feature on, report off)\n'
-      "cmd_gzip = sed -e 's/^CONFIG_CRYPTO_MD4=y$$/# CONFIG_CRYPTO_MD4 is not set/'"
+    stock=("cmd_gzip = (cat $(filter-out FORCE,$^) | gzip -n -f -9 > $@) || \\\n"
+           "\t(rm -f $@ ; false)\n")
+    assert t.count(stock)==1, t.count(stock)
+    patched=(marker+' (feature on, report off)\n'
+      "cmd_gzip = (sed -e 's/^CONFIG_CRYPTO_MD4=y$$/# CONFIG_CRYPTO_MD4 is not set/'"
       " -e 's/^CONFIG_NFSD=m$$/# CONFIG_NFSD is not set/'"
       " -e 's/^CONFIG_NFS_FS=y$$/# CONFIG_NFS_FS is not set/'"
       " -e 's/^CONFIG_SYSVIPC=y$$/# CONFIG_SYSVIPC is not set/'"
-      ' $(filter-out FORCE,$^) | gzip -n -f -9 > $@\n')
-    t=''.join(lines); f.write_text(t)
+      ' $(filter-out FORCE,$^) | gzip -n -f -9 > $@) || \\\n'
+      "\t(rm -f $@ ; false)\n")
+    t=t.replace(stock, patched, 1); f.write_text(t)
 assert t.count(marker)==1
 for sym in ('CONFIG_CRYPTO_MD4','CONFIG_NFSD','CONFIG_NFS_FS','CONFIG_SYSVIPC'):
     assert ('# %s is not set' % sym) in t, sym
