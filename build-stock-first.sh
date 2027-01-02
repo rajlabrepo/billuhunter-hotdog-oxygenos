@@ -224,6 +224,7 @@ if [ "${PREFLIGHT_ONLY:-0}" = 1 ]; then
   grep -q "embedded config VINTF assert" "$REPO_DIR/build-stock-first.sh" || die "preflight: embedded config VINTF assert missing"
   grep -q 'scripts/Makefile.lib' "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib anchor missing"
   grep -q "Makefile.lib wali cmd_gzip override ko overwrite" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF Makefile.lib order fix missing"
+  grep -q "Makefile me bare # comment" "$REPO_DIR/build-stock-first.sh" || die "preflight: VINTF hash escape fix missing"
   # KOUT definition NetHunter source stage se pehle honi chahiye
   # (run 53164643741: line 1094 KOUT unbound, definition 1312 par thi)
   KOUT_DEF_LINE="$(grep -n '^KOUT="\$KSRC/out"$' "$REPO_DIR/build-stock-first.sh" | head -1 | cut -d: -f1)"
@@ -1211,6 +1212,9 @@ done
 # Isliye filter seedha scripts/Makefile.lib ke cmd_gzip par lagta
 # hai; cmd_gzip sirf config_data.gz ke liye use hota hai, filter
 # sirf embedded report par lagega, asal config on rahegi.
+# Makefile me bare # comment shuru kar deta hai, isliye sed
+# replacement me hash escape hota hai (run 53254827992:
+# /bin/sh syntax error, config_data.gz Error 2).
 python3 - "$KSRC/scripts/Makefile.lib" <<'VINTFPYEOF' || die "VINTF embedded config Makefile patch failed"
 import pathlib,sys
 f=pathlib.Path(sys.argv[1]); t=f.read_text()
@@ -1220,14 +1224,15 @@ if marker not in t:
            "\t(rm -f $@ ; false)\n")
     assert t.count(stock)==1, t.count(stock)
     patched=(marker+' (feature on, report off)\n'
-      "cmd_gzip = (sed -e 's/^CONFIG_CRYPTO_MD4=y$$/# CONFIG_CRYPTO_MD4 is not set/'"
-      " -e 's/^CONFIG_NFSD=m$$/# CONFIG_NFSD is not set/'"
-      " -e 's/^CONFIG_NFS_FS=y$$/# CONFIG_NFS_FS is not set/'"
-      " -e 's/^CONFIG_SYSVIPC=y$$/# CONFIG_SYSVIPC is not set/'"
+      "cmd_gzip = (sed -e 's/^CONFIG_CRYPTO_MD4=y$$/\\# CONFIG_CRYPTO_MD4 is not set/'"
+      " -e 's/^CONFIG_NFSD=m$$/\\# CONFIG_NFSD is not set/'"
+      " -e 's/^CONFIG_NFS_FS=y$$/\\# CONFIG_NFS_FS is not set/'"
+      " -e 's/^CONFIG_SYSVIPC=y$$/\\# CONFIG_SYSVIPC is not set/'"
       ' $(filter-out FORCE,$^) | gzip -n -f -9 > $@) || \\\n'
       "\t(rm -f $@ ; false)\n")
     t=t.replace(stock, patched, 1); f.write_text(t)
 assert t.count(marker)==1
+assert t.count('\\# CONFIG_')==4, t.count('\\# CONFIG_')
 for sym in ('CONFIG_CRYPTO_MD4','CONFIG_NFSD','CONFIG_NFS_FS','CONFIG_SYSVIPC'):
     assert ('# %s is not set' % sym) in t, sym
 print('[vintf] embedded config report filter OK (4 symbol report off)')
